@@ -15,6 +15,7 @@
 #   --smoke           after packing, start the engine once in a throwaway prefix: its version, a
 #                     new prefix, and one 64-bit and one 32-bit program
 #   --sources         also gather the release's complete sources in <work>/out/<id>-sources
+#   --configure-only  stop after configure (a quick check of the tools and libraries)
 #
 # Steps: fetch the base (checked by SHA-256), unpack it fresh, apply the series strictly (the
 # first patch that doesn't apply stops the build), configure Intel Unix code plus i386 and
@@ -39,7 +40,7 @@ die() { printf 'build.sh: %s\n' "$*" >&2; exit 1; }
 base="$1"; shift
 [ -f "$here/bases/$base" ] || die "no base named $base in bases/"
 id=""; work="$here/work"; jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"; keep=0
-runtime_from=""; smoke=0; sources=0
+runtime_from=""; smoke=0; sources=0; configure_only=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --id) id="$2"; shift 2 ;;
@@ -49,6 +50,7 @@ while [ $# -gt 0 ]; do
     --runtime-from) runtime_from="$2"; shift 2 ;;
     --smoke) smoke=1; shift ;;
     --sources) sources=1; shift ;;
+    --configure-only) configure_only=1; shift ;;
     *) die "unknown option $1" ;;
   esac
 done
@@ -167,9 +169,12 @@ rt="$deps/runtime"
 if [ -n "$runtime_from" ]; then
   [ -x "$runtime_from/bin/wine" ] && [ -d "$runtime_from/lib/GStreamer.framework" ] || die "--runtime-from isn't an unpacked runtime ($runtime_from)"
   rt_src="$runtime_from (a local copy of $rt_url)"
-  rm -rf "$rt"; mkdir -p "$rt"
-  cp -cR "$runtime_from/lib" "$rt/lib" 2>/dev/null || cp -R "$runtime_from/lib" "$rt/lib"
-  mkdir -p "$rt/share/wine"; cp -R "$runtime_from/share/wine/mono" "$runtime_from/share/wine/gecko" "$rt/share/wine/"
+  if [ ! -f "$rt/.from-local" ]; then
+    rm -rf "$rt"; mkdir -p "$rt"
+    cp -cR "$runtime_from/lib" "$rt/lib" 2>/dev/null || cp -R "$runtime_from/lib" "$rt/lib"
+    mkdir -p "$rt/share/wine"; cp -R "$runtime_from/share/wine/mono" "$runtime_from/share/wine/gecko" "$rt/share/wine/"
+    rm -rf "$rt/lib/wine"; : > "$rt/.from-local"
+  fi
 else
   fetch "$rt_url" "$rt_sha256" "$(basename "$rt_url")"
   rt_src="$rt_url"
@@ -180,10 +185,9 @@ else
     r="$deps/runtime-unpack/$rt_root"
     [ -d "$r/lib" ] || die "the runtime archive has no $rt_root/lib"
     mv "$r/lib" "$rt/lib"; mkdir -p "$rt/share/wine"; mv "$r/share/wine/mono" "$r/share/wine/gecko" "$rt/share/wine/"
-    rm -rf "$deps/runtime-unpack"; : > "$rt/.from-$rt_sha256"
+    rm -rf "$deps/runtime-unpack" "$rt/lib/wine"; : > "$rt/.from-$rt_sha256"
   fi
 fi
-rm -rf "$rt/lib/wine"   # the runtime's own Wine is never used
 rtlib="$rt/lib"
 gst="$deps/gstreamer-devel"
 if [ ! -f "$gst/.from-$gst_sha256" ]; then
@@ -197,6 +201,22 @@ if [ ! -f "$gst/.from-$gst_sha256" ]; then
   done
   rm -rf "$deps/gst-unpack"; : > "$gst/.from-$gst_sha256"
 fi
+# Wine opens FreeType, GnuTLS, SDL2 and Vulkan by name at run time, and configure takes each
+# name from the library it links against. The runtime's copies carry bare install names
+# (libgnutls.dylib), which configure can't read, so it links against copies named
+# @rpath/<versioned name>: the names Wine then opens, which the runtime folder also holds.
+ll="$deps/linklibs"; mkdir -p "$ll"
+for pair in freetype:libfreetype.6.dylib gnutls:libgnutls.30.dylib SDL2:libSDL2-2.0.0.dylib \
+            vulkan:libvulkan.1.dylib MoltenVK:libMoltenVK.dylib; do
+  short="${pair%%:*}"; name="${pair#*:}"
+  [ -f "$rtlib/$name" ] || die "the runtime has no $name"
+  if [ ! -f "$ll/$name" ]; then
+    cp "$rtlib/$name" "$ll/.$name"; chmod u+w "$ll/.$name"
+    install_name_tool -id "@rpath/$name" "$ll/.$name" 2>/dev/null
+    mv "$ll/.$name" "$ll/$name"
+  fi
+  ln -sfn "$name" "$ll/lib$short.dylib"
+done
 gstlib="$rtlib/GStreamer.framework/Libraries"
 [ -d "$gstlib" ] || gstlib="$rtlib/GStreamer.framework/Versions/1.0/lib"
 [ -f "$gst/include/gstreamer-1.0/gst/gst.h" ] || die "GStreamer's headers weren't found in the devel package"
@@ -216,12 +236,12 @@ else
     PKG_CONFIG=/usr/bin/false \
     CC="$host_cc $X86" CXX="$host_cc++ $X86" OBJC="$host_cc $X86" \
     CFLAGS="-O2 -isysroot $sdk" OBJCFLAGS="-O2 -isysroot $sdk" \
-    LDFLAGS="-isysroot $sdk -Wl,-rpath,@loader_path/../../ -Wl,-rpath,@loader_path/../../GStreamer.framework/Libraries -L$rtlib" \
+    LDFLAGS="-isysroot $sdk -Wl,-rpath,@loader_path/../../ -Wl,-rpath,@loader_path/../../GStreamer.framework/Libraries -L$ll" \
     CROSSCFLAGS="-O2 -g0" \
     BISON="$BISON" FLEX="$FLEX" \
-    FREETYPE_CFLAGS="-I$inc/freetype2" FREETYPE_LIBS="-L$rtlib -lfreetype" \
-    GNUTLS_CFLAGS="-I$inc_gnutls" GNUTLS_LIBS="-L$rtlib -lgnutls" \
-    SDL2_CFLAGS="-I$inc_sdl" SDL2_LIBS="-L$rtlib -lSDL2" \
+    FREETYPE_CFLAGS="-I$inc/freetype2" FREETYPE_LIBS="-L$ll -lfreetype" \
+    GNUTLS_CFLAGS="-I$inc_gnutls" GNUTLS_LIBS="-L$ll -lgnutls" \
+    SDL2_CFLAGS="-I$inc_sdl" SDL2_LIBS="-L$ll -lSDL2" \
     GSTREAMER_CFLAGS="-I$gst/include/gstreamer-1.0 -I$gst/include/glib-2.0 -I$gst/lib/glib-2.0/include -I$gst/include" \
     GSTREAMER_LIBS="-L$gstlib -lgstvideo-1.0 -lgstaudio-1.0 -lgsttag-1.0 -lgstbase-1.0 -lgstreamer-1.0 -lgobject-2.0 -lglib-2.0 -lintl" \
     FFMPEG_CFLAGS="-I$gst/include" FFMPEG_LIBS="-L$gstlib -lavutil -lavformat -lavcodec" \
@@ -242,6 +262,7 @@ for want in SONAME_LIBFREETYPE SONAME_LIBGNUTLS SONAME_LIBSDL2 SONAME_LIBVULKAN 
   grep -q "#define $want" "$obj/include/config.h" || die "configure didn't find $want (see $obj/config.log)"
 done
 grep -q "^GSTREAMER_LIBS = .*gstreamer" "$obj/Makefile" || die "configure didn't take GStreamer (see $obj/config.log)"
+[ "$configure_only" = 1 ] && { say "Configured $base in $obj"; exit 0; }
 
 # ---------------------------------------------------------------------------------------------
 # Build and install.

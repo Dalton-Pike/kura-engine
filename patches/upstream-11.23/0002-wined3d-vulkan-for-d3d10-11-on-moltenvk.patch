@@ -1,0 +1,116 @@
+Kura Wine patch 0002: wined3d: Vulkan for Direct3D 10 and 11 on MoltenVK
+
+Source:   After CrossOver 26.3.0's dlls/wined3d/directx.c and adapter_vk.c, "CW HACK 18311"
+          (CodeWeavers): https://www.codeweavers.com/crossover/source
+          (crossover-sources-26.3.0.tar.gz, SHA-256
+          ac99c8ca4b3848f3e81784135f023df266b61c2345726ea55a50b3e030dd6872), rewritten for
+          wine-11.23 by Kura. Changes from CrossOver's: 11.23 marks Direct3D 9 and older with
+          WINED3D_LEGACY (CrossOver's 11.0 base had WINED3D_PIXEL_CENTER_INTEGER); 32-bit
+          programs stay on OpenGL; the device extension list is freed on that path. The
+          "no multiple viewports on MoltenVK" line is CrossOver's too.
+License:  LGPL-2.1-or-later, as Wine (see the base's COPYING.LIB).
+Applies:  wine-11.23 (engine/wine/base), cleanly. Kura ships only the 64-bit file
+          (lib/wine/x86_64-windows/wined3d.dll): the 32-bit one would behave as upstream's.
+
+Why Kura carries it:
+  Upstream wined3d draws with OpenGL unless the bottle picks Vulkan. macOS's OpenGL is 4.1
+  and lacks ARB_polygon_offset_clamp, so wined3d offers Direct3D 10 and 11 programs at most
+  feature level 9_3. Most of them, Unity games among them, ask for 10_0 or more and stop
+  ("Failed to initialize graphics", "DirectX 11"). CrossOver sends Direct3D 10 and 11 to
+  wined3d's Vulkan renderer when the Vulkan driver is MoltenVK, and keeps Direct3D 9 and
+  older on OpenGL, where they work. Picking Vulkan for the whole bottle instead would move
+  Direct3D 9 games too. With no renderer set, this does what CrossOver does for 64-bit
+  programs. If Vulkan can't start, it falls back to OpenGL as before. A renderer set in the
+  registry (Direct3D\renderer) still wins.
+  32-bit programs keep OpenGL: under WoW64, wined3d's Vulkan buffers fail on this MoltenVK
+  (VK_ERROR_FEATURE_NOT_PRESENT, seen with renderer=vulkan).
+---
+--- a/dlls/wined3d/adapter_vk.c
++++ b/dlls/wined3d/adapter_vk.c
+@@ -2384,7 +2384,9 @@
+ 
+     d3d_info->multisample_draw_location = WINED3D_LOCATION_TEXTURE_RGB;
+ 
+-    vk_info->multiple_viewports = device_info.features2.features.multiViewport;
++    /* Kura Wine: no multiple viewports on MoltenVK, as CrossOver does (it shows glitches in several games). */
++    if (adapter_vk->driver_properties.driverID != VK_DRIVER_ID_MOLTENVK)
++        vk_info->multiple_viewports = device_info.features2.features.multiViewport;
+     vk_info->uav_read_without_format = device_info.features2.features.shaderStorageImageReadWithoutFormat;
+     vk_info->dynamic_state2 = device_info.dynamic_state2_features.extendedDynamicState2;
+     vk_info->dynamic_patch_vertex_count = device_info.dynamic_state2_features.extendedDynamicState2PatchControlPoints;
+@@ -2442,6 +2444,7 @@
+         {VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME,    VK_API_VERSION_1_1},
+         {VK_KHR_SHADER_DRAW_PARAMETERS_EXTENSION_NAME,      VK_API_VERSION_1_1},
+         {VK_KHR_SWAPCHAIN_EXTENSION_NAME,                   ~0u,                true},
++        {VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME,           VK_API_VERSION_1_2},
+         /* KHR_synchronization2 is required for KHR_video_queue. */
+         {VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME,           ~0u},
+         {VK_KHR_VIDEO_DECODE_H264_EXTENSION_NAME,           ~0u},
+@@ -2595,11 +2598,34 @@
+     else
+         minmax = NULL;
+ 
++    memset(&adapter_vk->driver_properties, 0, sizeof(adapter_vk->driver_properties));
++    adapter_vk->driver_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
++    id_properties.pNext = &adapter_vk->driver_properties;
++
+     if (vk_info->vk_ops.vkGetPhysicalDeviceProperties2)
+         VK_CALL(vkGetPhysicalDeviceProperties2(adapter_vk->physical_device, &properties2));
+     else
+         VK_CALL(vkGetPhysicalDeviceProperties(adapter_vk->physical_device, &properties2.properties));
+     adapter_vk->device_limits = properties2.properties.limits;
++
++    /* Kura Wine (after CrossOver's CW HACK 18311): with no renderer chosen, Direct3D 10 and 11
++     * use this Vulkan renderer when the driver is MoltenVK. macOS's OpenGL 4.1 gives them at
++     * most feature level 9_3, and most of them ask for 10_0 or more. Direct3D 9 and older
++     * (created with WINED3D_LEGACY) stay on OpenGL. So do 32-bit programs: under WoW64,
++     * wined3d's Vulkan buffers fail on MoltenVK (VK_ERROR_FEATURE_NOT_PRESENT). */
++    if (wined3d_settings.renderer == WINED3D_RENDERER_AUTO)
++    {
++        bool d3d10 = !(wined3d_creation_flags & WINED3D_LEGACY);
++        bool moltenvk = adapter_vk->driver_properties.driverID == VK_DRIVER_ID_MOLTENVK;
++        bool wide = sizeof(void *) == 8;
++
++        if (!moltenvk || !d3d10 || !wide)
++        {
++            TRACE("Using OpenGL: MoltenVK %d, Direct3D 10 or later %d, 64-bit %d.\n", moltenvk, d3d10, wide);
++            free(adapter_vk->device_extensions);
++            goto fail_vulkan;
++        }
++    }
+ 
+     VK_CALL(vkGetPhysicalDeviceMemoryProperties(adapter_vk->physical_device, &adapter_vk->memory_properties));
+ 
+--- a/dlls/wined3d/directx.c
++++ b/dlls/wined3d/directx.c
+@@ -3518,6 +3518,20 @@
+     if (wined3d_settings.renderer == WINED3D_RENDERER_VULKAN)
+         return wined3d_adapter_vk_create(ordinal, wined3d_creation_flags);
+ 
++    /* Kura Wine (after CrossOver's CW HACK 18311): with no renderer chosen, Vulkan first for
++     * the programs wined3d_adapter_vk_init() keeps on it (Direct3D 10 and 11 on MoltenVK),
++     * else OpenGL as before. */
++    if (wined3d_settings.renderer == WINED3D_RENDERER_AUTO)
++    {
++        struct wined3d_adapter *adapter;
++
++        if ((adapter = wined3d_adapter_vk_create(ordinal, wined3d_creation_flags)))
++        {
++            ERR_(winediag)("Using the Vulkan renderer for Direct3D 10 and 11.\n");
++            return adapter;
++        }
++    }
++
+     return wined3d_adapter_gl_create(ordinal, wined3d_creation_flags);
+ }
+ 
+--- a/dlls/wined3d/wined3d_vk.h
++++ b/dlls/wined3d/wined3d_vk.h
+@@ -835,6 +835,7 @@
+ 
+     VkPhysicalDeviceLimits device_limits;
+     VkPhysicalDeviceMemoryProperties memory_properties;
++    VkPhysicalDeviceDriverProperties driver_properties;
+ };
+ 
+ static inline struct wined3d_adapter_vk *wined3d_adapter_vk(struct wined3d_adapter *adapter)
