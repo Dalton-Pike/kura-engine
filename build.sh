@@ -276,7 +276,7 @@ grep -q "^GSTREAMER_LIBS = .*gstreamer" "$obj/Makefile" || die "configure didn't
 # Build and install.
 # Wine's own build tools run during the build; sfnt2fon opens FreeType through the same rpath
 # as the engine (@loader_path/../../), which in the object folder is its top.
-ln -sfn "$ll/libfreetype.6.dylib" "$obj/libfreetype.6.dylib"
+ln -sfn "$rtlib/libfreetype.6.dylib" "$obj/libfreetype.6.dylib"
 say "Building with $jobs jobs"
 make -C "$obj" -j"$jobs" > "$obj/make.out" 2>&1 || { tail -40 "$obj/make.out"; die "the build failed (see $obj/make.out)"; }
 say "Installing"
@@ -288,8 +288,8 @@ rm -rf "$work/stage/.install-$id" "$wine_dir/include" "$wine_dir/share/man" "$wi
 
 # Trap 1: the 32-bit Windows side must use SSE math, not x87 (slow under Rosetta).
 dsound="$wine_dir/lib/wine/i386-windows/dsound.dll"
-"$llvm_bin/llvm-objdump" -d "$dsound" | grep -qE '\b(cvtsi2ss|mulss|addss|movss)\b' \
-  || die "the 32-bit dsound.dll has no SSE code: the Windows side wasn't built with clang"
+sse="$("$llvm_bin/llvm-objdump" -d "$dsound" | grep -cE '[[:space:]](cvtsi2ss|mulss|addss)[[:space:]]' || true)"
+[ "${sse:-0}" -gt 0 ] || die "the 32-bit dsound.dll has no SSE code: the Windows side wasn't built with clang"
 
 # ---------------------------------------------------------------------------------------------
 # Bundle: the runtime libraries beside lib/wine, wine-mono and wine-gecko in share/wine.
