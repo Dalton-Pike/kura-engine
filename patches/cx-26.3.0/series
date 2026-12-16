@@ -3,3 +3,4 @@
 0001-names-loader-bundle.patch
 0002-names-crash-dialog-links.patch
 0003-names-browser.patch
+0004-winecoreaudio-silent-output.patch

@@ -38,7 +38,8 @@ started three times on each.
 ## Patch classes
 
 Each patch's header names one: `port` (someone else's fix), `fix` (ours, could go upstream),
-`workaround` (ours to keep), `names` (a name clean-up), `debug` (never applied by the series).
+`workaround` (ours to keep), `original` (a Kura feature, such as 0005's silent audio for test
+runs), `names` (a name clean-up), `debug` (never applied by the series).
 
 ## Building
 

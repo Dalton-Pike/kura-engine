@@ -1,0 +1,83 @@
+Kura Wine patch 0006: winemac: a window surface's flush doesn't wait for the window data
+
+Source:   Kura (lane kengine, 2026-12-16), against upstream's "winemac.drv: Hide client_view
+          when flushing window surfaces" (1a1d1f3f38, Zhiyi Zhang, August 2026), which made
+          macdrv_surface_flush() take the window data. CrossOver 26.3.0's surface.c (Wine 11.0)
+          predates that change and doesn't take it there. Upstream master (12.0-rc2) still has
+          it.
+License:  LGPL-2.1-or-later, as Wine (see the base's COPYING.LIB).
+Applies:  wine-11.23 (engine/wine/base), cleanly, with 0001 to 0005 or alone. Kura ships the
+          Unix side's lib/wine/x86_64-unix/winemac.so.
+
+Why Kura carries it:
+  Two lock orders meet. A window surface's flush runs with win32u's user lock held
+  (update_surface_region() -> window_surface_set_shape() -> window_surface_flush()), then
+  takes winemac's window data (get_win_data()). macdrv_WindowPosChanged() takes the window
+  data first, then calls into win32u (NtUserGetWindowLongW() -> the user lock). When one
+  thread fades a layered window while another moves or creates a window, each waits for the
+  other's lock forever. Go Hell Go (Unreal 4.27) does exactly that at start: its splash
+  thread's SetLayeredWindowAttributes and its main thread's SetWindowPos (or CreateWindowEx
+  for D3D11's window). It hung at the splash at 0% CPU in 3 of 9 starts. macOS's `sample`
+  (twice) showed both threads in pthread_mutex_lock: the splash thread in macdrv_surface_flush ->
+  get_win_data, the main thread in macdrv_WindowPosChanged -> NtUserGetWindowLongW ->
+  get_win_ptr. Cocoa's main thread was idle.
+  The flush now takes the window data only if it's free at that moment. If another thread holds
+  it, the flush skips hiding a stale client view, and a later flush hides it instead.
+---
+--- a/dlls/winemac.drv/macdrv.h
++++ b/dlls/winemac.drv/macdrv.h
+@@ -256,6 +256,7 @@
+ extern bool macdrv_client_surface_acquire_metal_swapchain(struct macdrv_client_surface *surface);
+ 
+ extern struct macdrv_win_data *get_win_data(HWND hwnd);
++extern struct macdrv_win_data *get_win_data_if_free(HWND hwnd);
+ extern void release_win_data(struct macdrv_win_data *data);
+ extern void init_win_context(void);
+ extern WineWindow *macdrv_get_cocoa_window(HWND hwnd, bool require_on_screen);
+--- a/dlls/winemac.drv/surface.c
++++ b/dlls/winemac.drv/surface.c
+@@ -175,8 +175,12 @@
+ 
+     /* The window may have been previously drawn with client_surface, for example, when the window
+      * had been a target for a D3D swapchain. Hide the client_view so that it doesn't occlude the
+-     * content in the window_surface */
+-    if ((data = get_win_data(window_surface->hwnd)))
++     * content in the window_surface.
++     * Kura Wine: only if no other thread holds the window data. This runs with win32u's user
++     * and surface locks held, and a thread holding the window data may be waiting for those
++     * (macdrv_WindowPosChanged): waiting here deadlocked Go Hell Go's splash screen. A later
++     * flush hides it instead. */
++    if ((data = get_win_data_if_free(window_surface->hwnd)))
+     {
+         if (data->client_view)
+         {
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -198,6 +198,27 @@
+ 
+ 
+ /***********************************************************************
++ *              get_win_data_if_free
++ *
++ * Kura Wine: get_win_data, but NULL instead of waiting when another thread holds the window
++ * data. For code that runs under win32u's locks (a window surface's flush, called with the
++ * user lock and the surface lock held), as the window data's holders take win32u's locks
++ * (macdrv_WindowPosChanged calls NtUserGetWindowLongW), so waiting there can deadlock.
++ */
++struct macdrv_win_data *get_win_data_if_free(HWND hwnd)
++{
++    struct macdrv_win_data *data;
++
++    if (!hwnd) return NULL;
++    if (pthread_mutex_trylock(&win_data_mutex)) return NULL;
++    if (win_datas && (data = (struct macdrv_win_data*)CFDictionaryGetValue(win_datas, hwnd)))
++        return data;
++    pthread_mutex_unlock(&win_data_mutex);
++    return NULL;
++}
++
++
++/***********************************************************************
+  *              release_win_data
+  *
+  * Release the data returned by get_win_data.

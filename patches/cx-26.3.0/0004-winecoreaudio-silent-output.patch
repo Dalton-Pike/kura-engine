@@ -1,0 +1,160 @@
+Kura engine patch (cx-26.3.0) 0004: winecoreaudio: KURA_SILENT_AUDIO=1 plays silence and opens no input
+
+Class:    original
+Source:   Kura: patches/upstream-11.23/0005-winecoreaudio-silent-output.patch, fitted to
+          CodeWeavers' coreaudio.c (no mixer unit; the microphone authorization request in
+          create_stream is never reached under the variable).
+License:  LGPL-2.1-or-later, as Wine (see the base's COPYING.LIB).
+Applies:  crossover-sources-26.3.0 (bases/cx-26.3.0), cleanly. Unix side only
+          (lib/wine/x86_64-unix/winecoreaudio.so).
+
+Why:
+  The same as upstream-11.23's 0005: with KURA_SILENT_AUDIO=1 in the environment, games get a
+  normal output device that plays silence on the real device's clock (PCM streams and the
+  MIDI synth), no input devices are listed and capture fails as on a Mac without a
+  microphone, and each silenced output prints "KURA_SILENT_AUDIO: rendering silence". Without
+  the variable nothing changes. The Mac's output device and volume are never touched.
+---
+--- a/dlls/winecoreaudio.drv/coreaudio.c
++++ b/dlls/winecoreaudio.drv/coreaudio.c
+@@ -70,6 +70,7 @@
+ 
+ #include "unixlib.h"
+ #include "coreaudio_cocoa.h"
++#include "coreaudio.h"
+ 
+ #if !defined(MAC_OS_VERSION_12_0) || MAC_OS_X_VERSION_MAX_ALLOWED < MAC_OS_VERSION_12_0
+ #define kAudioObjectPropertyElementMain kAudioObjectPropertyElementMaster
+@@ -252,6 +253,13 @@
+         return STATUS_SUCCESS;
+     }
+ 
++    /* Kura Wine: under KURA_SILENT_AUDIO there are no capture devices, as on a Mac without a
++     * microphone; no input device is looked at or opened. */
++    if(params->flow == eCapture && kura_silent_audio()){
++        params->result = S_OK;
++        return STATUS_SUCCESS;
++    }
++
+     size = sizeof(default_id);
+     sc = AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, NULL, &size, &default_id);
+     if(sc != noErr){
+@@ -422,6 +430,11 @@
+     if(nframes > to_copy_frames)
+         silence_buffer(stream, ((BYTE *)data->mBuffers[0].mData) + to_copy_bytes, nframes - to_copy_frames);
+ 
++    /* Kura Wine: the client's frames were consumed as usual (positions and timing follow the
++     * real device), but silence is what the device plays. */
++    if(kura_silent_audio())
++        silence_buffer(stream, data->mBuffers[0].mData, nframes);
++
+     os_unfair_lock_unlock(&stream->lock);
+ 
+     return noErr;
+@@ -731,6 +744,12 @@
+ 
+     params->result = S_OK;
+ 
++    /* Kura Wine: under KURA_SILENT_AUDIO capture fails as for a microphone that's gone. */
++    if (params->flow == eCapture && kura_silent_audio()) {
++        params->result = AUDCLNT_E_DEVICE_INVALIDATED;
++        return STATUS_SUCCESS;
++    }
++
+     if (!(stream = calloc(1, sizeof(*stream)))) {
+         params->result = E_OUTOFMEMORY;
+         return STATUS_SUCCESS;
+@@ -808,6 +827,8 @@
+         params->result = osstatus_to_hresult(sc);
+         goto end;
+     }
++    if(stream->flow == eRender && kura_silent_audio())
++        MESSAGE("KURA_SILENT_AUDIO: rendering silence\n");
+ 
+     size = stream->bufsize_frames * stream->fmt->nBlockAlign;
+     if(NtAllocateVirtualMemory(GetCurrentProcess(), (void **)&stream->local_buffer, zero_bits,
+--- a/dlls/winecoreaudio.drv/coreaudio.h
++++ b/dlls/winecoreaudio.drv/coreaudio.h
+@@ -20,7 +20,23 @@
+ #ifndef __WINE_COREAUDIO_H
+ #define __WINE_COREAUDIO_H
+ 
++#include <stdlib.h>
++#include <string.h>
+ #include "wine/debug.h"
++
++/* Kura Wine: KURA_SILENT_AUDIO=1 in the environment makes every output play silence while
++ * keeping the real device's clock, and opens no input device (Kura's test runs). */
++static inline BOOL kura_silent_audio(void)
++{
++    static int silent = -1;
++
++    if (silent < 0)
++    {
++        const char *value = getenv("KURA_SILENT_AUDIO");
++        silent = value && !strcmp(value, "1");
++    }
++    return silent;
++}
+ 
+ /* fourcc is in native order, where MSB is the first character. */
+ static inline const char* coreaudio_dbgstr_fourcc(INT32 fourcc)
+--- a/dlls/winecoreaudio.drv/coremidi.c
++++ b/dlls/winecoreaudio.drv/coremidi.c
+@@ -331,6 +331,12 @@
+ 
+     num_dests = MAX_MIDI_SYNTHS + MIDIGetNumberOfDestinations();
+     num_srcs = MIDIGetNumberOfSources();
++    /* Kura Wine: under KURA_SILENT_AUDIO only the (silenced) synths, no outside MIDI ports. */
++    if (kura_silent_audio())
++    {
++        num_dests = MAX_MIDI_SYNTHS;
++        num_srcs = 0;
++    }
+ 
+     TRACE("num_dests %d num_srcs %d\n", num_dests, num_srcs);
+ 
+@@ -438,6 +444,24 @@
+ /*
+  *  MIDI Synth Unit
+  */
++
++/* Kura Wine: under KURA_SILENT_AUDIO the synth's output is replaced by silence after it
++ * renders, so the output unit (and the device) gets zeros. */
++static OSStatus kura_silence_notify(void *user, AudioUnitRenderActionFlags *flags,
++        const AudioTimeStamp *ts, UInt32 bus, UInt32 nframes, AudioBufferList *data)
++{
++    UInt32 i;
++
++    if (*flags & kAudioUnitRenderAction_PostRender)
++    {
++        for (i = 0; i < data->mNumberBuffers; i++)
++            if (data->mBuffers[i].mData)
++                memset(data->mBuffers[i].mData, 0, data->mBuffers[i].mDataByteSize);
++        *flags |= kAudioUnitRenderAction_OutputIsSilence;
++    }
++    return noErr;
++}
++
+ static BOOL synth_unit_create_default(AUGraph *graph, AudioUnit *synth)
+ {
+     AudioComponentDescription desc;
+@@ -500,6 +524,18 @@
+     {
+         ERR("AUGraphNodeInfo return %s\n", coreaudio_dbgstr_fourcc(sc));
+         return FALSE;
++    }
++
++    if (kura_silent_audio())
++    {
++        /* never play the synth when it can't be silenced */
++        sc = AudioUnitAddRenderNotify(*synth, kura_silence_notify, NULL);
++        if (sc != noErr)
++        {
++            ERR("AudioUnitAddRenderNotify returns %s\n", coreaudio_dbgstr_fourcc(sc));
++            return FALSE;
++        }
++        MESSAGE("KURA_SILENT_AUDIO: rendering silence (MIDI synth)\n");
+     }
+ 
+     return TRUE;
