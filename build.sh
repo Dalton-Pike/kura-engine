@@ -289,6 +289,15 @@ for f in "$rtlib"/*; do
 done
 mkdir -p "$wine_dir/share/wine"
 cp -R "$rt/share/wine/mono" "$rt/share/wine/gecko" "$wine_dir/share/wine/"
+# The wine-mono this Wine asks for (appwiz.cpl's MONO_VERSION), when it isn't the runtime's.
+want_mono="$(sed -n 's/^#define MONO_VERSION "\(.*\)"/\1/p' "$src/dlls/appwiz.cpl/addons.c")"
+if [ ! -d "$wine_dir/share/wine/mono/wine-mono-$want_mono" ]; then
+  [ "${b_mono:-}" = "$want_mono" ] && [ -n "${b_mono_url:-}" ] || die "this Wine asks for wine-mono $want_mono: name it in bases/$base (mono, mono_url, mono_sha256)"
+  fetch "$b_mono_url" "$b_mono_sha256" "$(basename "$b_mono_url")"
+  rm -rf "$wine_dir/share/wine/mono"; mkdir -p "$wine_dir/share/wine/mono"
+  tar xJf "$dl/$(basename "$b_mono_url")" -C "$wine_dir/share/wine/mono"
+  [ -d "$wine_dir/share/wine/mono/wine-mono-$want_mono" ] || die "the wine-mono archive has no wine-mono-$want_mono folder"
+fi
 for f in COPYING.LIB LICENSE AUTHORS; do [ -f "$src/$f" ] && cp "$src/$f" "$wine_dir/share/wine/$f"; done
 cp "$here/NOTICE.md" "$wine_dir/share/wine/KURA-ENGINE-NOTICE.md"
 # Every Mach-O file is signed ad hoc again (the linker's signature is replaced the same way on
@@ -332,6 +341,7 @@ cat > "$out/$id.manifest.json" <<JSON
   ],
   "runtime": { "from": "$rt_src", "sha256": "$rt_sha256", "licences": "deps/runtime-sources" },
   "gstreamer_headers": { "url": "$gst_url", "sha256": "$gst_sha256" },
+  "wine_mono": { "version": "$want_mono", "url": "${b_mono_url:-$rt_url}", "sha256": "${b_mono_sha256:-$rt_sha256}" },
   "tools": {
     "host_cc": "$(tool $host_cc --version)",
     "sdk": "$(basename "$sdk")",
@@ -372,5 +382,9 @@ if [ "$sources" = 1 ]; then
   cp "$dl/$base_file" "$s/"
   tar -C "$here" -czf "$s/kura-engine-scripts-and-patches.tar.gz" --exclude ./work --exclude ./.git .
   "$here/deps/fetch-runtime-sources.sh" "$dl" "$s"
+  if [ -n "${b_mono_source:-}" ]; then
+    curl -fL --retry 3 --proto '=https' -o "$s/$(basename "$b_mono_source")" "$b_mono_source"
+    printf '%s | %s | %s | %s | %s | %s\n' wine-mono "$b_mono" "LGPL-2.1-or-later, MIT and others" "$(basename "$b_mono_source")" "$(sha256 "$s/$(basename "$b_mono_source")")" "$b_mono_source" >> "$s/SOURCES.txt"
+  fi
   say "Sources in $s"
 fi

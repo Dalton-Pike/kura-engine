@@ -10,3 +10,9 @@ sha256=ac99c8ca4b3848f3e81784135f023df266b61c2345726ea55a50b3e030dd6872
 size=149054023
 strip=2
 subdir=sources/wine
+# This Wine (11.0) asks for wine-mono 10.4.1, not the runtime's 11.3.0: WineHQ's build of it
+# goes into share/wine/mono instead (source: wine-mono-10.4.1-src.tar.xz beside it).
+mono=10.4.1
+mono_url=https://dl.winehq.org/wine/wine-mono/10.4.1/wine-mono-10.4.1-x86.tar.xz
+mono_sha256=a16606ef0724202e6a6848ece6e0cbba64d11e2f11aefe744af1d93c6d9f99bb
+mono_source=https://dl.winehq.org/wine/wine-mono/10.4.1/wine-mono-10.4.1-src.tar.xz
