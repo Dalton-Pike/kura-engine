@@ -1,5 +1,8 @@
 # kura-engine
 
+This is the Wine engine for [Kura](https://github.com/Dalton-Pike/Kura), the macOS launcher for
+Windows visual novels.
+
 The Wine build Kura runs Windows visual novels with on macOS: "Kura's engine (built on
 Wine)". This repository holds everything that makes it, and every release
 holds an engine with its complete sources.
@@ -93,13 +96,14 @@ CrossOver source (with Vulkan-Headers and cereal pinned by SHA-256) into
 runs `build.sh --smoke --sources`, and publishes a release with: the engine archive, its
 `.sha256`, the manifest, the base's source file as fetched, this repository's scripts and
 patches, and the bundled libraries' sources. **CI never signs Kura's engine list**: the
-owner's Mac checks the release, adds the entry and signs the list.
+owner's Mac checks the release, adds the entry to the signed list in the
+[Kura repository](https://github.com/Dalton-Pike/Kura) and signs it.
 
 ## Adding a fix
 
 1. Name the failure (Kura's `--why-start` and the bottle's log).
-2. Engine or setup? A missing runtime, font, codec or setting belongs in Kura's bottle setup,
-   not here.
+2. Engine or setup? A missing runtime, font, codec or setting belongs in Kura's bottle setup
+   (in the [Kura repository](https://github.com/Dalton-Pike/Kura)), not here.
 3. Look before writing: WineHQ's bugs, the CodeWeavers source's changes, wine-staging,
    GE-Proton.
 4. Add `patches/<base>/NNNN-<area>-<what>.patch` with its header, and its name to `series`.
