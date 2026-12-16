@@ -1,0 +1,37 @@
+Kura Wine patch 0004: wined3d: GLSL shader model 4 without GL_EXT_shader_integer_mix
+
+Class:    port
+Source:   CrossOver 26.3.0's dlls/wined3d/glsl_shader.c, CW HACK 23019 ("Do not require
+          EXT_shader_integer_mix. Apple's GL doesn't have it, and it's only for a hypothetical
+          corner case."): https://www.codeweavers.com/crossover/source
+          (crossover-sources-26.3.0.tar.gz, SHA-256
+          ac99c8ca4b3848f3e81784135f023df266b61c2345726ea55a50b3e030dd6872).
+License:  LGPL-2.1-or-later, as Wine (see the base's COPYING.LIB).
+Applies:  wine-11.23, cleanly, with or without 0002 and 0003.
+
+Why Kura carries it:
+  With 0003 alone, wined3d's OpenGL renderer still gave Direct3D 10 and 11 no more than 9_3
+  on macOS: shader_glsl_get_shader_model() returned 3, because shader model 4 needs
+  GL_EXT_shader_integer_mix and Apple's OpenGL 4.1 doesn't have it (lane kwine's +d3d trace of
+  AidealRays Extra on 0001+0003, 16 December: "Shader model 3", "GPU maximum feature level
+  0x9300"). CrossOver's Wine, with the same OpenGL, reports shader model 4 and level 10_1
+  because it drops that requirement. Together with 0003 this gives the OpenGL renderer 10_1.
+  The cost (CodeWeavers' note): the extension's only user, a GLSL mix() on integer or boolean
+  values, could fail to compile in a rare shader.
+---
+--- a/dlls/wined3d/glsl_shader.c
++++ b/dlls/wined3d/glsl_shader.c
+@@ -11330,10 +11330,11 @@
+ 
+ static unsigned int shader_glsl_get_shader_model(const struct wined3d_gl_info *gl_info)
+ {
++    /* Kura Wine: shader model 4 without GL_EXT_shader_integer_mix, as in CrossOver's
++     * wined3d (CW HACK 23019). macOS's OpenGL doesn't have it; it's only for a corner case. */
+     BOOL shader_model_4 = gl_info->glsl_version >= MAKEDWORD_VERSION(1, 50)
+             && gl_info->supported[ARB_SHADER_BIT_ENCODING]
+-            && gl_info->supported[ARB_TEXTURE_SWIZZLE]
+-            && gl_info->supported[EXT_SHADER_INTEGER_MIX];
++            && gl_info->supported[ARB_TEXTURE_SWIZZLE];
+ 
+     if (shader_model_4
+             && gl_info->supported[ARB_COMPUTE_SHADER]
