@@ -20,6 +20,8 @@ holds an engine with its complete sources.
 | `deps/gstreamer-devel` | GStreamer's official development package, for its headers only |
 | `deps/runtime-sources` | Where each bundled library's source is, and `deps/fetch-runtime-sources.sh` to gather them |
 | `build.sh` | Fetch, check, unpack, patch, configure, build, install, bundle, check, pack |
+| `tools/build-moltenvk.sh` | Builds the MoltenVK in CodeWeavers' published CrossOver source (Apache-2.0) with the Command Line Tools, as an alternative to the runtime's |
+| `tools/moltenvk/` | That build's stand-in for the GLSL converter MoltenVK's runtime never calls |
 | `.github/workflows/build.yml` | Builds a base on GitHub's Intel Mac runner and publishes a release |
 | `NOTICE.md`, `COPYING`, `COPYING.LIB` | Notices and licenses |
 
@@ -47,6 +49,18 @@ On a Mac (Apple silicon or Intel), with Xcode's command-line tools and Homebrew'
 ./build.sh upstream-11.23 --work /path/without/spaces --smoke
 ```
 
+Make can't build in a path with spaces: give `--work` (and run `build.sh`) through links
+without any.
+
+Other options:
+
+- `--id <id>`: the engine id (default: the base's). It may not name CrossOver or CodeWeavers.
+- `--series <file>`: a different patch list for the base (to test a patch set).
+- `--keep-build`: reuse the unpacked tree and build folder. A changed series is applied by
+  reverse-applying the patches past the last common one, then applying the new ones.
+- `--stage-only`: stop after the engine folder (`<work>/stage/<id>`), no archive.
+- `--runtime-from <wine-devel tarball folder>`, `--configure-only`, `--jobs <n>`.
+
 The engine lands in `<work>/out/<id>.tar.xz` with its `.sha256` and `<id>.manifest.json`:
 the base and its hash, each patch and its hash, the runtime's and the tools' versions, and the
 archive's size and hash. Inside the archive, `<id>/Contents/Resources/wine/bin/wine` starts it.
@@ -58,7 +72,18 @@ What `build.sh` checks on the way:
 - the Windows side is built with clang: the 32-bit `dsound.dll` must hold SSE code (with
   mingw-gcc, 32-bit math is x87, which Rosetta runs many times slower);
 - configure found FreeType, GnuTLS, SDL2, Vulkan (MoltenVK), GStreamer and FFmpeg;
+- the engine holds `share/vulkan/icd.d/MoltenVK_icd.json` and its `library_path` resolves
+  inside the engine (without it the Vulkan loader finds no driver, and every d3d10/11 game is
+  left on OpenGL);
 - nothing built shows CodeWeavers' product names or sends people to their support.
+
+## MoltenVK
+
+The runtime's MoltenVK (1.4.0) reports no geometry shaders, pipeline statistics queries or
+cull distances, so wined3d's Vulkan renderer stops at feature level 9_3. CodeWeavers' MoltenVK
+1.2.10 fork reports all three. `tools/build-moltenvk.sh --work <work>` builds it from the pinned
+CrossOver source (with Vulkan-Headers and cereal pinned by SHA-256) into
+`<work>/stage/moltenvk-<base>/libMoltenVK.dylib`; it isn't part of an engine yet.
 
 ## On GitHub
 

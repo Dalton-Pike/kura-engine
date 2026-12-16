@@ -210,6 +210,7 @@ if [ -n "$runtime_from" ]; then
     rm -rf "$rt"; mkdir -p "$rt"
     cp -cR "$runtime_from/lib" "$rt/lib" 2>/dev/null || cp -R "$runtime_from/lib" "$rt/lib"
     mkdir -p "$rt/share/wine"; cp -R "$runtime_from/share/wine/mono" "$runtime_from/share/wine/gecko" "$rt/share/wine/"
+    cp -R "$runtime_from/share/vulkan" "$rt/share/vulkan"
     rm -rf "$rt/lib/wine"; : > "$rt/.from-local"
   fi
 else
@@ -332,6 +333,13 @@ for f in "$rtlib"/*; do
 done
 mkdir -p "$wine_dir/share/wine"
 cp -R "$rt/share/wine/mono" "$rt/share/wine/gecko" "$wine_dir/share/wine/"
+# The Vulkan loader finds MoltenVK through its ICD manifest (share/vulkan/icd.d, library_path
+# ../../../lib/libMoltenVK.dylib). Without it Vulkan is off: no instance (VK_ERROR_INCOMPATIBLE_DRIVER)
+# and wined3d falls back to OpenGL.
+[ -f "$rt/share/vulkan/icd.d/MoltenVK_icd.json" ] || die "the runtime has no share/vulkan/icd.d/MoltenVK_icd.json"
+cp -R "$rt/share/vulkan" "$wine_dir/share/vulkan"
+icd_lib="$(sed -n 's/.*"library_path" *: *"\([^"]*\)".*/\1/p' "$wine_dir/share/vulkan/icd.d/MoltenVK_icd.json")"
+[ -f "$wine_dir/share/vulkan/icd.d/$icd_lib" ] || die "MoltenVK_icd.json points at $icd_lib, which isn't in the engine"
 # The wine-mono this Wine asks for (appwiz.cpl's MONO_VERSION), when it isn't the runtime's.
 want_mono="$(sed -n 's/^#define MONO_VERSION "\(.*\)"/\1/p' "$src/dlls/appwiz.cpl/addons.c")"
 if [ ! -d "$wine_dir/share/wine/mono/wine-mono-$want_mono" ]; then
