@@ -139,28 +139,36 @@ fetch() { # fetch <url> <sha256> <file name>: into $dl, checked; a file already 
 # The base, fresh, and the series.
 base_file="$(basename "$b_url")"
 fetch "$b_url" "$b_sha256" "$base_file"
-say "Unpacking $base_file"
-rm -rf "$src"; mkdir -p "$src"
-if [ -n "${b_subdir:-}" ]; then
-  tar xzf "$dl/$base_file" -C "$src" --strip-components "$b_strip" "$b_subdir"
-else
-  tar xzf "$dl/$base_file" -C "$src" --strip-components "$b_strip"
-fi
-grep -q "Wine version $b_wine\$" "$src/VERSION" || die "the base says $(cat "$src/VERSION"), not Wine $b_wine"
-
 series="$here/patches/$base/series"
+patch_list() { [ -f "$series" ] && grep -vE '^[[:space:]]*(#|$)' "$series" || true; }
+# What the source tree is made of: the base and each patch's bytes. With --keep-build, a tree
+# made of exactly the same is kept (so make rebuilds only what changed since).
+stamp="$( { echo "$b_sha256"; for p in $(patch_list); do echo "$p $(sha256 "$here/patches/$base/$p")"; done; } | shasum -a 256 | cut -d' ' -f1)"
 patches_json=""
-if [ -f "$series" ]; then
-  while IFS= read -r p || [ -n "$p" ]; do
-    case "$p" in ''|'#'*) continue ;; esac
+for p in $(patch_list); do
+  f="$here/patches/$base/$p"
+  [ -f "$f" ] || die "the series names $p, which isn't in patches/$base/"
+  patches_json="$patches_json${patches_json:+,}
+    { \"name\": \"$p\", \"sha256\": \"$(sha256 "$f")\" }"
+done
+if [ "$keep" = 1 ] && [ "$(cat "$src/.kura-stamp" 2>/dev/null)" = "$stamp" ]; then
+  say "Keeping the source tree in $src (same base and patches)"
+else
+  say "Unpacking $base_file"
+  rm -rf "$src"; mkdir -p "$src"
+  if [ -n "${b_subdir:-}" ]; then
+    tar xzf "$dl/$base_file" -C "$src" --strip-components "$b_strip" "$b_subdir"
+  else
+    tar xzf "$dl/$base_file" -C "$src" --strip-components "$b_strip"
+  fi
+  grep -q "Wine version $b_wine\$" "$src/VERSION" || die "the base says $(cat "$src/VERSION"), not Wine $b_wine"
+  for p in $(patch_list); do
     f="$here/patches/$base/$p"
-    [ -f "$f" ] || die "the series names $p, which isn't in patches/$base/"
     say "Applying $p"
     (cd "$src" && git apply --check "$f" 2>&1) || die "$p doesn't apply to $base: stopping"
     (cd "$src" && git apply --whitespace=nowarn "$f")
-    patches_json="$patches_json${patches_json:+,}
-    { \"name\": \"$p\", \"sha256\": \"$(sha256 "$f")\" }"
-  done < "$series"
+  done
+  echo "$stamp" > "$src/.kura-stamp"
 fi
 
 # ---------------------------------------------------------------------------------------------
@@ -266,6 +274,9 @@ grep -q "^GSTREAMER_LIBS = .*gstreamer" "$obj/Makefile" || die "configure didn't
 
 # ---------------------------------------------------------------------------------------------
 # Build and install.
+# Wine's own build tools run during the build; sfnt2fon opens FreeType through the same rpath
+# as the engine (@loader_path/../../), which in the object folder is its top.
+ln -sfn "$ll/libfreetype.6.dylib" "$obj/libfreetype.6.dylib"
 say "Building with $jobs jobs"
 make -C "$obj" -j"$jobs" > "$obj/make.out" 2>&1 || { tail -40 "$obj/make.out"; die "the build failed (see $obj/make.out)"; }
 say "Installing"
