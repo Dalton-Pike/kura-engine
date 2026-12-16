@@ -1,0 +1,9 @@
+# The Mac libraries the engine bundles beside Wine, for now taken whole from Gcenx's
+# wine-devel 11.23 build (the engine Kura runs today): FreeType, GnuTLS and its dependencies,
+# SDL2, MoltenVK, the Vulkan loader, libintl, GStreamer.framework 1.28.1 with FFmpeg, and
+# wine-mono 11.3.0 and wine-gecko 2.47.4. Its own Wine is never used. Building these libraries
+# here is a later step. Their sources: deps/runtime-sources.
+url=https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.23/wine-devel-11.23-macos-x64.tar.xz
+sha256=65b8b5c9a3efce2c9048e3f1210d2e16800266fd641b4ed608a74332fad23a40
+size=225802776
+root=Wine Devel.app/Contents/Resources/wine

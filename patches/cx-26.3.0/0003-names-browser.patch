@@ -1,0 +1,37 @@
+Kura engine patch (cx-26.3.0) 0003: Wine's browser names instead of "CrossOver Web Browser"
+
+Class:    names
+Source:   Kura. dlls/ieframe/iexplore.c gets upstream Wine's window title back; the uninstall
+          entry CodeWeavers' source adds in programs/iexplore/iexplore.inf keeps its key and
+          is named "Wine HTML engine".
+License:  LGPL-2.1-or-later, as Wine (see the base's COPYING.LIB).
+Applies:  crossover-sources-26.3.0 (bases/cx-26.3.0), cleanly.
+
+Why:
+  A game that opens a web page (a manual, a registration page) shows the built-in browser,
+  and Windows' Programs list shows the HTML engine: both said "CrossOver", CodeWeavers'
+  trademark. This engine is not their product.
+---
+--- a/dlls/ieframe/iexplore.c
++++ b/dlls/ieframe/iexplore.c
+@@ -50,8 +50,7 @@
+ #define WM_UPDATEADDRBAR    (WM_APP+1)
+ 
+ /* Windows uses "Microsoft Internet Explorer" */
+-/* CrossOver: We use "CrossOver Web Browser" */
+-static const WCHAR wszWineInternetExplorer[] = L"CrossOver Web Browser";
++static const WCHAR wszWineInternetExplorer[] = L"Wine Internet Explorer";
+ 
+ static LONG obj_cnt;
+ static DWORD dde_inst;
+--- a/programs/iexplore/iexplore.inf
++++ b/programs/iexplore/iexplore.inf
+@@ -40,7 +40,7 @@
+ HKLM,"Software\Microsoft\Internet Explorer","Version",,"9.11.9600.18376"
+ HKLM,"Software\Microsoft\Internet Explorer","W2kVersion",,"9.11.9600.18376"
+ HKLM,"Software\Microsoft\Internet Explorer","svcVersion",,"11.0.9600.18376"
+-HKLM,"Software\Microsoft\Windows\CurrentVersion\Uninstall\CXHTML","DisplayName",,"CrossOver HTML engine"
++HKLM,"Software\Microsoft\Windows\CurrentVersion\Uninstall\CXHTML","DisplayName",,"Wine HTML engine"
+ HKLM,"Software\Microsoft\Windows\CurrentVersion\Uninstall\CXHTML","UninstallString",,"iexplore -unregserver"
+ 
+ 

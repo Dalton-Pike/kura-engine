@@ -1,0 +1,42 @@
+# The bundled runtime libraries (deps/runtime) and where their sources are. One line each:
+#   name|version|source URL|license
+# Versions were read from the libraries themselves (their version strings and build paths: they
+# are MacPorts' own binary packages, gathered by Gcenx's wine-devel 11.23 build). A version
+# marked "?" is not confirmed yet: deps/fetch-runtime-sources.sh refuses to run while one is,
+# so a release can't go out with an incomplete source offer.
+wine-mono|11.3.0|https://dl.winehq.org/wine/wine-mono/11.3.0/wine-mono-11.3.0-src.tar.xz|LGPL-2.1-or-later, MIT and others
+wine-gecko|2.47.4|https://dl.winehq.org/wine/wine-gecko/2.47.4/wine-gecko-2.47.4-src.tar.xz|MPL-2.0
+gstreamer-framework|1.28.1|https://gstreamer.freedesktop.org/src/gstreamer/gstreamer-1.28.1.tar.xz|LGPL-2.1-or-later (the framework's other parts: see cerbero 1.28.1)
+gst-plugins-base|1.28.1|https://gstreamer.freedesktop.org/src/gst-plugins-base/gst-plugins-base-1.28.1.tar.xz|LGPL-2.1-or-later
+gst-plugins-good|1.28.1|https://gstreamer.freedesktop.org/src/gst-plugins-good/gst-plugins-good-1.28.1.tar.xz|LGPL-2.1-or-later
+gst-plugins-bad|1.28.1|https://gstreamer.freedesktop.org/src/gst-plugins-bad/gst-plugins-bad-1.28.1.tar.xz|LGPL-2.1-or-later
+gst-plugins-ugly|1.28.1|https://gstreamer.freedesktop.org/src/gst-plugins-ugly/gst-plugins-ugly-1.28.1.tar.xz|LGPL-2.1-or-later and GPL-2.0-or-later
+gst-libav|1.28.1|https://gstreamer.freedesktop.org/src/gst-libav/gst-libav-1.28.1.tar.xz|LGPL-2.1-or-later
+cerbero|1.28.1|https://gitlab.freedesktop.org/gstreamer/cerbero/-/archive/1.28.1/cerbero-1.28.1.tar.gz|LGPL-2.1-or-later (the recipes naming every other library in GStreamer.framework, FFmpeg among them)
+sdl2|2.32.8|https://github.com/libsdl-org/SDL/releases/download/release-2.32.8/SDL2-2.32.8.tar.gz|Zlib
+gnutls|?|https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-VERSION.tar.xz|LGPL-2.1-or-later
+nettle|3.10|https://ftp.gnu.org/gnu/nettle/nettle-3.10.tar.gz|LGPL-3.0-or-later or GPL-2.0-or-later
+gmp|6.3.0|https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz|LGPL-3.0-or-later or GPL-2.0-or-later
+libtasn1|4.20.0|https://ftp.gnu.org/gnu/libtasn1/libtasn1-4.20.0.tar.gz|LGPL-2.1-or-later
+libidn2|2.3.7|https://ftp.gnu.org/gnu/libidn/libidn2-2.3.7.tar.gz|LGPL-3.0-or-later or GPL-2.0-or-later
+libunistring|?|https://ftp.gnu.org/gnu/libunistring/libunistring-VERSION.tar.xz|LGPL-3.0-or-later or GPL-2.0-or-later
+p11-kit|?|https://github.com/p11-glue/p11-kit/releases/download/VERSION/p11-kit-VERSION.tar.xz|BSD-3-Clause
+libiconv|?|https://ftp.gnu.org/gnu/libiconv/libiconv-VERSION.tar.gz|LGPL-2.1-or-later
+gettext (libintl)|?|https://ftp.gnu.org/gnu/gettext/gettext-VERSION.tar.xz|LGPL-2.1-or-later
+freetype|?|https://download.savannah.gnu.org/releases/freetype/freetype-VERSION.tar.xz|FTL or GPL-2.0
+brotli|1.1.0|https://github.com/google/brotli/archive/refs/tags/v1.1.0.tar.gz|MIT
+bzip2|1.0.8|https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz|bzip2 license (BSD-like)
+libpng|?|https://download.sourceforge.net/libpng/libpng-VERSION.tar.xz|libpng license
+zlib|1.3.1|https://zlib.net/fossils/zlib-1.3.1.tar.gz|Zlib
+zstd|1.5.6|https://github.com/facebook/zstd/releases/download/v1.5.6/zstd-1.5.6.tar.gz|BSD-3-Clause or GPL-2.0
+xz (liblzma)|5.6.4|https://github.com/tukaani-project/xz/releases/download/v5.6.4/xz-5.6.4.tar.xz|0BSD
+lz4|1.10.0|https://github.com/lz4/lz4/releases/download/v1.10.0/lz4-1.10.0.tar.gz|BSD-2-Clause
+libffi|?|https://github.com/libffi/libffi/releases/download/vVERSION/libffi-VERSION.tar.gz|MIT
+libxml2|?|https://download.gnome.org/sources/libxml2/MAJOR/libxml2-VERSION.tar.xz|MIT
+libxslt|1.1.42|https://download.gnome.org/sources/libxslt/1.1/libxslt-1.1.42.tar.xz|MIT
+icu|76.1|https://github.com/unicode-org/icu/releases/download/release-76-1/icu4c-76_1-src.tgz|Unicode-3.0
+libpcap|1.10.5|https://www.tcpdump.org/release/libpcap-1.10.5.tar.gz|BSD-3-Clause
+libinotify-kqueue|?|https://github.com/libinotify-kqueue/libinotify-kqueue/archive/refs/tags/VERSION.tar.gz|MIT
+vulkan-loader|1.4.350|https://github.com/KhronosGroup/Vulkan-Loader/archive/refs/tags/v1.4.350.tar.gz|Apache-2.0
+moltenvk|?|https://github.com/KhronosGroup/MoltenVK/archive/refs/tags/vVERSION.tar.gz|Apache-2.0
+legacy-support|1.4.0|https://github.com/macports/macports-legacy-support/archive/refs/tags/v1.4.0.tar.gz|MIT and APSL-2.0

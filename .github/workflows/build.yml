@@ -1,0 +1,116 @@
+# Builds one engine on GitHub's Intel Mac runner and, for a tag or when asked, publishes it as a
+# release with its complete sources (the LGPL's duty). It never signs Kura's engine list: the
+# owner's Mac checks the release, adds the entry and signs the list.
+#
+# Start it by hand (Actions > build > Run workflow: a base from bases/, an optional id), or push
+# a tag named after an engine id that a file in bases/ gives (for example wine-11.23-kura1).
+name: build
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "A base: a file in bases/ (upstream-11.23, cx-26.3.0, ...)"
+        required: true
+        default: upstream-11.23
+      id:
+        description: "The engine id (empty: the base's own)"
+        required: false
+        default: ""
+      release:
+        description: "Publish a release named after the id"
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "wine-*-kura*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}-${{ inputs.base }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 300
+    env:
+      WORK: ${{ runner.temp }}/kw
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Which base and id
+        id: which
+        env:
+          IN_BASE: ${{ inputs.base }}
+          IN_ID: ${{ inputs.id }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            id="${GITHUB_REF_NAME}"
+            base="$(grep -lx "id=${id}" bases/* | head -1 | xargs -n1 basename || true)"
+            [ -n "$base" ] || { echo "no file in bases/ has id=${id}" >&2; exit 1; }
+            release=true
+          else
+            base="${IN_BASE}"
+            [ -f "bases/${base}" ] || { echo "no base named ${base}" >&2; exit 1; }
+            id="${IN_ID:-$(sed -n 's/^id=//p' "bases/${base}")}"
+            release="${{ inputs.release }}"
+          fi
+          [[ "$id" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || { echo "bad id ${id}" >&2; exit 1; }
+          echo "base=${base}" >> "$GITHUB_OUTPUT"
+          echo "id=${id}" >> "$GITHUB_OUTPUT"
+          echo "release=${release}" >> "$GITHUB_OUTPUT"
+
+      - name: Build tools
+        run: |
+          brew install llvm lld bison flex gettext freetype gnutls sdl2 xz
+          echo "BISON=$(brew --prefix bison)/bin/bison" >> "$GITHUB_ENV"
+
+      - name: Downloads cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.WORK }}/dl
+          key: dl-${{ hashFiles('bases/*', 'deps/*') }}
+          restore-keys: dl-
+
+      - name: Build
+        run: ./build.sh "${{ steps.which.outputs.base }}" --id "${{ steps.which.outputs.id }}" --work "$WORK" --smoke --sources
+
+      - name: Keep the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.which.outputs.id }}
+          path: |
+            ${{ env.WORK }}/out/${{ steps.which.outputs.id }}.tar.xz
+            ${{ env.WORK }}/out/${{ steps.which.outputs.id }}.tar.xz.sha256
+            ${{ env.WORK }}/out/${{ steps.which.outputs.id }}.manifest.json
+          retention-days: 30
+
+      - name: Publish the release
+        if: steps.which.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.which.outputs.id }}
+          BASE: ${{ steps.which.outputs.base }}
+        run: |
+          set -euo pipefail
+          out="$WORK/out"
+          if gh release view "$ID" >/dev/null 2>&1; then
+            echo "release $ID exists already: an engine never changes after release" >&2; exit 1
+          fi
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Kura's engine \`$ID\`, built from \`bases/$BASE\` and \`patches/$BASE/series\` at $GITHUB_SHA.
+
+          - \`$ID.tar.xz\`: the engine (Intel, for Rosetta 2 on Apple silicon). Its SHA-256 is in \`$ID.tar.xz.sha256\` and in \`$ID.manifest.json\`, with every input's.
+          - The complete sources: the base's source file as fetched, \`kura-engine-scripts-and-patches.tar.gz\`, and the bundled libraries' sources.
+
+          Wine and the patches are LGPL-2.1-or-later; the scripts are GPL-3.0-or-later; the bundled libraries keep their own licenses (NOTICE.md). Not affiliated with or endorsed by CodeWeavers or WineHQ.
+          EOF
+          gh release create "$ID" --title "$ID" --notes-file "$RUNNER_TEMP/notes.md" \
+            "$out/$ID.tar.xz" "$out/$ID.tar.xz.sha256" "$out/$ID.manifest.json" \
+            "$out/$ID-sources"/*

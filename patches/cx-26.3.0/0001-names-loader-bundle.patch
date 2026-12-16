@@ -1,0 +1,32 @@
+Kura engine patch (cx-26.3.0) 0001: the Wine loader's Mac bundle names are Wine's again
+
+Class:    names
+Source:   Kura. Puts back the values upstream Wine has in loader/wine_info.plist.in.
+License:  LGPL-2.1-or-later, as Wine (see the base's COPYING.LIB).
+Applies:  crossover-sources-26.3.0 (bases/cx-26.3.0), cleanly.
+
+Why:
+  CodeWeavers' source names the loader's embedded Info.plist after their product (bundle id
+  com.codeweavers.CrossOver.wineloader, name "CrossOver-Hosted Application"). macOS shows
+  that name in privacy prompts and in Activity Monitor. "CrossOver" is CodeWeavers'
+  trademark and this engine is not their product, so it carries Wine's own names.
+---
+--- a/loader/wine_info.plist.in
++++ b/loader/wine_info.plist.in
+@@ -7,13 +7,13 @@
+     <key>CFBundleDevelopmentRegion</key>
+     <string>English</string>
+     <key>CFBundleExecutable</key>
+-    <string>wineloader</string><!-- CrossOver Hack 10913 -->
++    <string>wine</string>
+     <key>CFBundleIdentifier</key>
+-    <string>com.codeweavers.CrossOver.wineloader</string><!-- CrossOver Hack 10913 -->
++    <string>org.winehq.wine</string>
+     <key>CFBundleInfoDictionaryVersion</key>
+     <string>6.0</string>
+     <key>CFBundleName</key>
+-    <string>CrossOver-Hosted Application</string><!-- CrossOver Hack 10913 -->
++    <string>Wine</string>
+     <key>CFBundlePackageType</key>
+     <string>APPL</string>
+     <key>CFBundleShortVersionString</key>

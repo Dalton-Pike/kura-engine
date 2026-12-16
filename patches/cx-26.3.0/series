@@ -1,0 +1,5 @@
+# Kura engine patches for bases/cx-26.3.0, applied in this order (see README.md).
+# Kura's upstream fixes 0001 (CW HACK 20760) and 0002 (CW HACK 18311) are already in this base.
+0001-names-loader-bundle.patch
+0002-names-crash-dialog-links.patch
+0003-names-browser.patch

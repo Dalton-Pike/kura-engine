@@ -1,0 +1,7 @@
+# GStreamer's official macOS development package, the same version as the GStreamer the
+# runtime bundles (1.28.1). Only its headers are used (winegstreamer and winedmo are linked
+# against the runtime's own GStreamer.framework). The SHA-256 is the one gstreamer.freedesktop.org
+# publishes beside the file.
+url=https://gstreamer.freedesktop.org/data/pkg/osx/1.28.1/gstreamer-1.0-devel-1.28.1-universal.pkg
+sha256=df167b41559afbcd743276c6b068cba2ada8f5b69eb68095415a7a5a7515e52c
+size=742151934

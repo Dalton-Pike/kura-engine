@@ -1,0 +1,2 @@
+# Kura engine patches for bases/upstream-11.23, applied in this order (see README.md).
+0001-wow64cpu-rosetta-far-jump.patch

@@ -1,0 +1,9 @@
+# Upstream Wine 11.23 (WineHQ's development release, 2026-11-27), as GitHub's wine-mirror
+# archives its tag. The same file and SHA-256 Gcenx's MacPorts port pins for wine-devel 11.23.
+kind=upstream
+id=wine-11.23-kura1
+wine=11.23
+url=https://github.com/wine-mirror/wine/archive/refs/tags/wine-11.23.tar.gz
+sha256=8e44c3759cf8eaf123f18b447c42afa198ffa674033408717f65f54e2ad177a6
+size=75874824
+strip=1
