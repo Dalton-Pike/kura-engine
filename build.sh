@@ -333,13 +333,29 @@ for f in "$rtlib"/*; do
 done
 mkdir -p "$wine_dir/share/wine"
 cp -R "$rt/share/wine/mono" "$rt/share/wine/gecko" "$wine_dir/share/wine/"
-# The Vulkan loader finds MoltenVK through its ICD manifest (share/vulkan/icd.d, library_path
-# ../../../lib/libMoltenVK.dylib). Without it Vulkan is off: no instance (VK_ERROR_INCOMPATIBLE_DRIVER)
-# and wined3d falls back to OpenGL.
+# The Vulkan loader finds MoltenVK through an ICD manifest. Without one Vulkan is off (no
+# instance: VK_ERROR_INCOMPATIBLE_DRIVER) and wined3d leaves every d3d10/11 game on OpenGL.
+# On macOS the loader doesn't look in share/vulkan/icd.d: it looks in the main executable's
+# bundle resources, which for Wine is lib/wine/x86_64-unix (then ~/.config, /etc, ~/.local/share,
+# /opt/local/share, /usr/local/share, /usr/share). So the manifest goes there, beside the
+# usual share/vulkan copy (which Kura names in VK_DRIVER_FILES since join-11 b0d2e4f).
+# Both say "is_portability_driver": false: the loader hides portability drivers (MoltenVK) from
+# an instance that doesn't enable VK_KHR_portability_enumeration, and neither WineHQ's nor
+# CodeWeavers' win32u enables it ("Found drivers that contain devices which support the
+# portability subset, but the instance does not enumerate portability"; Gcenx's build carries
+# a patch that does).
 [ -f "$rt/share/vulkan/icd.d/MoltenVK_icd.json" ] || die "the runtime has no share/vulkan/icd.d/MoltenVK_icd.json"
 cp -R "$rt/share/vulkan" "$wine_dir/share/vulkan"
-icd_lib="$(sed -n 's/.*"library_path" *: *"\([^"]*\)".*/\1/p' "$wine_dir/share/vulkan/icd.d/MoltenVK_icd.json")"
-[ -f "$wine_dir/share/vulkan/icd.d/$icd_lib" ] || die "MoltenVK_icd.json points at $icd_lib, which isn't in the engine"
+icd_dir="$wine_dir/lib/wine/x86_64-unix/vulkan/icd.d"; mkdir -p "$icd_dir"
+sed 's|"library_path" *: *"[^"]*"|"library_path": "../../../../libMoltenVK.dylib"|' \
+  "$rt/share/vulkan/icd.d/MoltenVK_icd.json" > "$icd_dir/MoltenVK_icd.json"
+sed -i '' 's/"is_portability_driver" *: *true/"is_portability_driver" : false/' \
+  "$wine_dir/share/vulkan/icd.d/MoltenVK_icd.json" "$icd_dir/MoltenVK_icd.json"
+for m in "$wine_dir/share/vulkan/icd.d/MoltenVK_icd.json" "$icd_dir/MoltenVK_icd.json"; do
+  icd_lib="$(sed -n 's/.*"library_path" *: *"\([^"]*\)".*/\1/p' "$m")"
+  [ -f "$(dirname "$m")/$icd_lib" ] || die "$m points at $icd_lib, which isn't in the engine"
+  grep -q '"is_portability_driver" *: *true' "$m" && die "$m still says is_portability_driver: true"
+done
 # The wine-mono this Wine asks for (appwiz.cpl's MONO_VERSION), when it isn't the runtime's.
 want_mono="$(sed -n 's/^#define MONO_VERSION "\(.*\)"/\1/p' "$src/dlls/appwiz.cpl/addons.c")"
 if [ ! -d "$wine_dir/share/wine/mono/wine-mono-$want_mono" ]; then
