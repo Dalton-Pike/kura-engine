@@ -6,11 +6,13 @@ Source:   After CrossOver 26.3.0's dlls/wined3d/directx.c and adapter_vk.c, "CW 
           ac99c8ca4b3848f3e81784135f023df266b61c2345726ea55a50b3e030dd6872), rewritten for
           wine-11.23 by Kura. Changes from CrossOver's: 11.23 marks Direct3D 9 and older with
           WINED3D_LEGACY (CrossOver's 11.0 base had WINED3D_PIXEL_CENTER_INTEGER); 32-bit
-          programs stay on OpenGL; the device extension list is freed on that path. The
+          programs stay on OpenGL; the device extension list is freed on that path; feature
+          levels 10 and 11 don't need three Vulkan features MoltenVK lacks (below). The
           "no multiple viewports on MoltenVK" line is CrossOver's too.
 License:  LGPL-2.1-or-later, as Wine (see the base's COPYING.LIB).
-Applies:  wine-11.23 (engine/wine/base), cleanly. Kura ships only the 64-bit file
-          (lib/wine/x86_64-windows/wined3d.dll): the 32-bit one would behave as upstream's.
+Applies:  wine-11.23 (engine/wine/base), cleanly. It matters only in the 64-bit file
+          (lib/wine/x86_64-windows/wined3d.dll): in the 32-bit one, every program stays on
+          OpenGL, as upstream.
 
 Why Kura carries it:
   Upstream wined3d draws with OpenGL unless the bottle picks Vulkan. macOS's OpenGL is 4.1
@@ -24,10 +26,72 @@ Why Kura carries it:
   registry (Direct3D\renderer) still wins.
   32-bit programs keep OpenGL: under WoW64, wined3d's Vulkan buffers fail on this MoltenVK
   (VK_ERROR_FEATURE_NOT_PRESENT, seen with renderer=vulkan).
+  Feature levels: upstream MoltenVK (1.4.0 here) reports no geometryShader,
+  pipelineStatisticsQuery or shaderCullDistance, which wined3d's Vulkan renderer asks for
+  before it offers 10_0, so it too stopped at 9_3 (Unity: "d3d11: failed to create device and
+  context (80004005)"). CrossOver's MoltenVK fork reports all three (it emulates geometry
+  shaders; the other two it only claims). Here wined3d doesn't ask MoltenVK for them, so it
+  offers 11_1. What a game loses: draws that use a geometry shader, and pipeline statistics
+  queries (CreateQuery fails); cull distances are rare in games.
 ---
 --- a/dlls/wined3d/adapter_vk.c
 +++ b/dlls/wined3d/adapter_vk.c
-@@ -2384,7 +2384,9 @@
+@@ -2228,16 +2228,22 @@
+             && info->features2.features.independentBlend;
+ }
+ 
+-static bool feature_level_10_supported(const struct wined3d_physical_device_info *info, unsigned int shader_model)
++/* Kura Wine: MoltenVK has no geometry shaders, pipeline statistics queries or cull distances.
++ * CrossOver's own MoltenVK says it has all three (its comments: "Required by DXVK for D3D10",
++ * "Required by Damavand", "Required by DXVK for 10level9"), so its wined3d offers Direct3D 10
++ * and 11; here they aren't asked of MoltenVK either. A game that draws with a geometry shader
++ * loses those draws, rather than not starting at all. */
++static bool feature_level_10_supported(const struct wined3d_physical_device_info *info, unsigned int shader_model,
++        bool moltenvk)
+ {
+     return shader_model >= 4
+             && info->features2.features.multiViewport
+-            && info->features2.features.geometryShader
++            && (info->features2.features.geometryShader || moltenvk)
+             && info->features2.features.depthClamp
+             && info->features2.features.depthBiasClamp
+-            && info->features2.features.pipelineStatisticsQuery
++            && (info->features2.features.pipelineStatisticsQuery || moltenvk)
+             && info->features2.features.shaderClipDistance
+-            && info->features2.features.shaderCullDistance
++            && (info->features2.features.shaderCullDistance || moltenvk)
+             && info->draw_parameters_features.shaderDrawParameters
+             && info->vertex_divisor_features.vertexAttributeInstanceRateDivisor
+             && info->vertex_divisor_features.vertexAttributeInstanceRateZeroDivisor;
+@@ -2264,7 +2270,7 @@
+ }
+ 
+ static enum wined3d_feature_level feature_level_from_caps(const struct wined3d_physical_device_info *info,
+-        const struct shader_caps *shader_caps)
++        const struct shader_caps *shader_caps, bool moltenvk)
+ {
+     unsigned int shader_model;
+ 
+@@ -2285,7 +2291,7 @@
+     if (!feature_level_9_3_supported(info, shader_model))
+         return WINED3D_FEATURE_LEVEL_9_2;
+ 
+-    if (!feature_level_10_supported(info, shader_model))
++    if (!feature_level_10_supported(info, shader_model, moltenvk))
+         return WINED3D_FEATURE_LEVEL_9_3;
+ 
+     if (!feature_level_10_1_supported(info, shader_model))
+@@ -2367,7 +2373,8 @@
+     d3d_info->full_ffp_varyings = !!(shader_caps.wined3d_caps & WINED3D_SHADER_CAP_FULL_FFP_VARYINGS);
+     d3d_info->scaled_resolve = false;
+     d3d_info->pbo = true;
+-    d3d_info->feature_level = feature_level_from_caps(&device_info, &shader_caps);
++    d3d_info->feature_level = feature_level_from_caps(&device_info, &shader_caps,
++            adapter_vk->driver_properties.driverID == VK_DRIVER_ID_MOLTENVK);
+     d3d_info->subpixel_viewport = true;
+     d3d_info->fences = true;
+     d3d_info->persistent_map = true;
+@@ -2384,7 +2391,9 @@
  
      d3d_info->multisample_draw_location = WINED3D_LOCATION_TEXTURE_RGB;
  
@@ -38,7 +102,7 @@ Why Kura carries it:
      vk_info->uav_read_without_format = device_info.features2.features.shaderStorageImageReadWithoutFormat;
      vk_info->dynamic_state2 = device_info.dynamic_state2_features.extendedDynamicState2;
      vk_info->dynamic_patch_vertex_count = device_info.dynamic_state2_features.extendedDynamicState2PatchControlPoints;
-@@ -2442,6 +2444,7 @@
+@@ -2442,6 +2451,7 @@
          {VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME,    VK_API_VERSION_1_1},
          {VK_KHR_SHADER_DRAW_PARAMETERS_EXTENSION_NAME,      VK_API_VERSION_1_1},
          {VK_KHR_SWAPCHAIN_EXTENSION_NAME,                   ~0u,                true},
@@ -46,7 +110,7 @@ Why Kura carries it:
          /* KHR_synchronization2 is required for KHR_video_queue. */
          {VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME,           ~0u},
          {VK_KHR_VIDEO_DECODE_H264_EXTENSION_NAME,           ~0u},
-@@ -2595,11 +2598,34 @@
+@@ -2595,11 +2605,34 @@
      else
          minmax = NULL;
  

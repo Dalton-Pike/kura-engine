@@ -36,11 +36,11 @@ die() { printf 'build.sh: %s\n' "$*" >&2; exit 1; }
 
 # ---------------------------------------------------------------------------------------------
 # Arguments.
-[ $# -ge 1 ] || die "usage: build.sh <base> [--id <id>] [--work <folder>] [--jobs <n>] [--keep-build] [--runtime-from <folder>] [--smoke] [--sources]"
+[ $# -ge 1 ] || die "usage: build.sh <base> [--id <id>] [--work <folder>] [--jobs <n>] [--keep-build] [--runtime-from <folder>] [--series <file>] [--smoke] [--sources]"
 base="$1"; shift
 [ -f "$here/bases/$base" ] || die "no base named $base in bases/"
 id=""; work="$here/work"; jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"; keep=0
-runtime_from=""; smoke=0; sources=0; configure_only=0
+runtime_from=""; smoke=0; sources=0; configure_only=0; series_file=""; stage_only=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --id) id="$2"; shift 2 ;;
@@ -48,9 +48,11 @@ while [ $# -gt 0 ]; do
     --jobs) jobs="$2"; shift 2 ;;
     --keep-build) keep=1; shift ;;
     --runtime-from) runtime_from="$2"; shift 2 ;;
+    --series) series_file="$2"; shift 2 ;;   # another list of patches/<base>/ (experiments)
     --smoke) smoke=1; shift ;;
     --sources) sources=1; shift ;;
     --configure-only) configure_only=1; shift ;;
+    --stage-only) stage_only=1; shift ;;   # stop at the finished folder: no archive (experiments)
     *) die "unknown option $1" ;;
   esac
 done
@@ -74,7 +76,7 @@ id="${id:-${KURA_ENGINE_ID:-$b_id}}"
 case "$id" in *crossover*|*codeweavers*|*cx*) die "an engine id never names CodeWeavers or their product: $id" ;; esac
 min_macos="${KURA_MIN_MACOS:-10.15}"
 
-case "$work$here" in *' '*) die "make can't build in a path with spaces ($work): use --work with a link to it that has none" ;; esac
+case "$work$here" in *' '*) die "make can't build in a path with spaces ($here, $work): run build.sh and give --work through links without any" ;; esac
 dl="$work/dl"; src="$work/src/$base"; obj="$work/build/$base"; deps="$work/deps"
 stage="$work/stage/$id"; out="$work/out"
 wine_dir="$stage/Contents/Resources/wine"
@@ -139,10 +141,12 @@ fetch() { # fetch <url> <sha256> <file name>: into $dl, checked; a file already 
 # The base, fresh, and the series.
 base_file="$(basename "$b_url")"
 fetch "$b_url" "$b_sha256" "$base_file"
-series="$here/patches/$base/series"
+series="${series_file:-$here/patches/$base/series}"; [ -f "$series" ] || die "no series file $series"
 patch_list() { [ -f "$series" ] && grep -vE '^[[:space:]]*(#|$)' "$series" || true; }
 # What the source tree is made of: the base and each patch's bytes. With --keep-build, a tree
-# made of exactly the same is kept (so make rebuilds only what changed since).
+# made of exactly the same is kept (so make rebuilds only what changed since); a tree of the
+# same base with other patches gets its patches swapped in place (the old ones, kept in
+# .kura-applied, taken back out in reverse order), so make rebuilds only what they touch.
 stamp="$( { echo "$b_sha256"; for p in $(patch_list); do echo "$p $(sha256 "$here/patches/$base/$p")"; done; } | shasum -a 256 | cut -d' ' -f1)"
 patches_json=""
 for p in $(patch_list); do
@@ -151,8 +155,39 @@ for p in $(patch_list); do
   patches_json="$patches_json${patches_json:+,}
     { \"name\": \"$p\", \"sha256\": \"$(sha256 "$f")\" }"
 done
+applied="$src/.kura-applied"
+apply_series() { # apply_series [<n kept>]: apply the series (after its first <n> patches, already
+  # in the tree) and keep a copy of each patch, in order, in $applied
+  local keep_n="${1:-0}" i=0 p f
+  [ "$keep_n" -gt 0 ] || { rm -rf "$applied"; mkdir -p "$applied"; }
+  for p in $(patch_list); do
+    i=$((i + 1)); [ "$i" -le "$keep_n" ] && continue
+    f="$here/patches/$base/$p"
+    say "Applying $p"
+    (cd "$src" && git apply --check "$f" 2>&1) || die "$p doesn't apply to $base: stopping"
+    (cd "$src" && git apply --whitespace=nowarn "$f")
+    cp "$f" "$applied/"; echo "$p" >> "$applied/order"
+  done
+  echo "$b_sha256" > "$src/.kura-base"; echo "$stamp" > "$src/.kura-stamp"
+}
 if [ "$keep" = 1 ] && [ "$(cat "$src/.kura-stamp" 2>/dev/null)" = "$stamp" ]; then
   say "Keeping the source tree in $src (same base and patches)"
+elif [ "$keep" = 1 ] && [ "$(cat "$src/.kura-base" 2>/dev/null)" = "$b_sha256" ] && [ -f "$applied/order" ]; then
+  say "Keeping the source tree in $src (same base): swapping the patches that changed"
+  rm -f "$src/.kura-stamp"
+  # The patches both series start with, unchanged, stay in.
+  same=0; new_list=($(patch_list)); old_list=($(cat "$applied/order"))
+  while [ "$same" -lt "${#old_list[@]}" ] && [ "$same" -lt "${#new_list[@]}" ] \
+        && [ "${old_list[$same]}" = "${new_list[$same]}" ] \
+        && cmp -s "$applied/${old_list[$same]}" "$here/patches/$base/${new_list[$same]}"; do same=$((same + 1)); done
+  for ((i = ${#old_list[@]} - 1; i >= same; i--)); do
+    p="${old_list[$i]}"; say "Taking out $p"
+    (cd "$src" && git apply -R --check "$applied/$p" 2>&1) || die "$p won't come out of $src cleanly: rebuild without --keep-build"
+    (cd "$src" && git apply -R --whitespace=nowarn "$applied/$p")
+    rm -f "$applied/$p"
+  done
+  head -n "$same" "$applied/order" > "$applied/order.new"; mv "$applied/order.new" "$applied/order"
+  apply_series "$same"
 else
   say "Unpacking $base_file"
   rm -rf "$src"; mkdir -p "$src"
@@ -162,13 +197,7 @@ else
     tar xzf "$dl/$base_file" -C "$src" --strip-components "$b_strip"
   fi
   grep -q "Wine version $b_wine\$" "$src/VERSION" || die "the base says $(cat "$src/VERSION"), not Wine $b_wine"
-  for p in $(patch_list); do
-    f="$here/patches/$base/$p"
-    say "Applying $p"
-    (cd "$src" && git apply --check "$f" 2>&1) || die "$p doesn't apply to $base: stopping"
-    (cd "$src" && git apply --whitespace=nowarn "$f")
-  done
-  echo "$stamp" > "$src/.kura-stamp"
+  apply_series
 fi
 
 # ---------------------------------------------------------------------------------------------
@@ -238,14 +267,17 @@ if [ "$keep" = 1 ] && [ -f "$obj/Makefile" ]; then
   say "Reusing $obj"
 else
   rm -rf "$obj"; mkdir -p "$obj"
+  # The build's own folders don't go into the files (assertion and debug messages name source
+  # files): they read wine/… instead, and PE files carry no link time.
+  pmap="-ffile-prefix-map=$src=wine -ffile-prefix-map=$obj=wine"
   say "Configuring $base for $id"
   (cd "$obj" && env \
     ac_cv_func_pipe2=no \
     PKG_CONFIG=/usr/bin/false \
     CC="$host_cc $X86" CXX="$host_cc++ $X86" OBJC="$host_cc $X86" \
-    CFLAGS="-O2 -isysroot $sdk" OBJCFLAGS="-O2 -isysroot $sdk" \
+    CFLAGS="-O2 -isysroot $sdk $pmap" OBJCFLAGS="-O2 -isysroot $sdk $pmap" \
     LDFLAGS="-isysroot $sdk -Wl,-rpath,@loader_path/../../ -Wl,-rpath,@loader_path/../../GStreamer.framework/Libraries -L$ll" \
-    CROSSCFLAGS="-O2 -g0" \
+    CROSSCFLAGS="-O2 -g0 $pmap" CROSSLDFLAGS="-Wl,--no-insert-timestamp" \
     BISON="$BISON" FLEX="$FLEX" \
     FREETYPE_CFLAGS="-I$inc/freetype2" FREETYPE_LIBS="-L$ll -lfreetype" \
     GNUTLS_CFLAGS="-I$inc_gnutls" GNUTLS_LIBS="-L$ll -lgnutls" \
@@ -328,6 +360,8 @@ named="$(find "$wine_dir/bin" "$wine_dir/lib/wine" "$wine_dir/share/wine" -type 
     if (index($_, $s) >= 0 || index($_, $w) >= 0) { print "$ARGV: $s\n"; last }
   }')"
 [ -z "$named" ] || { printf '%s\n' "$named"; die "a built file still shows CodeWeavers' names: add a names patch"; }
+
+[ "$stage_only" = 1 ] && { say "Built $stage (no archive: --stage-only)"; exit 0; }
 
 # ---------------------------------------------------------------------------------------------
 # Pack.

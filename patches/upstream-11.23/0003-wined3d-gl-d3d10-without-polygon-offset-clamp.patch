@@ -1,0 +1,39 @@
+Kura Wine patch 0003: wined3d: OpenGL feature levels 10 and 11 without ARB_polygon_offset_clamp
+
+Source:   Kura, after CrossOver 26.3.0's dlls/wined3d/adapter_gl.c, whose
+          feature_level_from_caps() doesn't have the check (it's not marked as a CW HACK there):
+          https://www.codeweavers.com/crossover/source (crossover-sources-26.3.0.tar.gz,
+          SHA-256 ac99c8ca4b3848f3e81784135f023df266b61c2345726ea55a50b3e030dd6872).
+          The check came in with upstream's "wined3d: Implement depth bias clamp" (42b5d88f2e08,
+          Wine 3.18, October 2018), so every upstream Wine since then has it.
+License:  LGPL-2.1-or-later, as Wine (see the base's COPYING.LIB).
+Applies:  wine-11.23 (engine/wine/base), cleanly, with or without 0002. Kura ships the
+          64-bit and 32-bit files (lib/wine/x86_64-windows/ and i386-windows/wined3d.dll).
+
+Why Kura carries it:
+  wined3d's OpenGL renderer offers Direct3D 10 and 11 nothing above 9_3 unless the driver
+  has GL_ARB_polygon_offset_clamp (or GL_EXT_polygon_offset_clamp). macOS's OpenGL 4.1 has
+  neither. Unity games ask for 10_0 or more and stop: "Failed to initialize graphics",
+  "d3d11: failed to create device and context (80004005)". On CrossOver's Wine 11.0, with the
+  same macOS OpenGL and no Vulkan, AidealRays Extra gets "Direct3D 11.0 [level 10.1]" (lane
+  kwine, 2026-12-16). Without the check, macOS's OpenGL 4.1 gives 10_1 (GL 3.2, sampler
+  objects, cube map arrays and per-buffer blending are all in 4.1; shader model 5 isn't).
+  This is for 32-bit and 64-bit programs alike, and it needs nothing from MoltenVK.
+  The cost: with the extension missing, a rasterizer state's DepthBiasClamp is ignored and
+  wined3d warns "Ignoring depth bias clamp". Shadow maps in 3D games can show acne or gaps
+  where a clamp was meant to stop it. Visual novels hardly use depth bias at all.
+---
+--- a/dlls/wined3d/adapter_gl.c
++++ b/dlls/wined3d/adapter_gl.c
+@@ -1249,8 +1249,10 @@
+     shader_model = min(shader_model, max(shader_caps->hs_version, 4));
+     shader_model = min(shader_model, max(shader_caps->ds_version, 4));
+ 
++    /* Kura Wine: ARB_polygon_offset_clamp isn't needed for feature level 10 and up, as in
++     * CrossOver's wined3d. macOS's OpenGL 4.1 lacks it, and without this it got no more than
++     * 9_3. Without the extension, a depth bias clamp is ignored (ffp_gl.c warns). */
+     if (gl_info->supported[WINED3D_GL_VERSION_3_2]
+-            && gl_info->supported[ARB_POLYGON_OFFSET_CLAMP]
+             && gl_info->supported[ARB_SAMPLER_OBJECTS])
+     {
+         if (shader_model >= 5
