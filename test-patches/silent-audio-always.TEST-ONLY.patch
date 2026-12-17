@@ -1,0 +1,56 @@
+TEST ONLY. Never in a series, never in a release.
+
+Kura test patch: winecoreaudio: silent audio always on (test builds of 0005)
+
+Class:    debug
+Source:   Kura.
+License:  LGPL-2.1-or-later, as Wine (see the base's COPYING.LIB).
+Applies:  on top of upstream-11.23's 0005 or cx-26.3.0's 0004 (the same three lines in both).
+
+Why:
+  The shipped 0005 plays silence only when KURA_SILENT_AUDIO=1 is in the environment. A guard
+  that stops test games with sound can't read a Wine process's environment on macOS (`ps -E`
+  shows none: Wine rewrites the argv/env area for its process name), so test runs use this
+  build instead: kura_silent_audio() is always TRUE, whatever the environment holds, and the
+  log line says "(test build: always)". The guard then needs only the file's SHA-256.
+  Everything else is 0005 unchanged: the device's clock and positions, the silenced MIDI
+  synth, no input devices.
+
+How it's built (lane kwine): apply it to a source tree that has 0005 (cx: 0004), make
+dlls/winecoreaudio.drv/winecoreaudio.so in that tree's object folder, copy it out as
+winecoreaudio.so and sign it ad hoc (codesign --force --sign -), as build.sh does; then take
+the patch out again and remake, which gives back the release file byte for byte.
+---
+--- a/dlls/winecoreaudio.drv/coreaudio.c
++++ b/dlls/winecoreaudio.drv/coreaudio.c
+@@ -1349,7 +1349,7 @@
+         goto end;
+     }
+     if(stream->flow == eRender && kura_silent_audio())
+-        MESSAGE("KURA_SILENT_AUDIO: rendering silence\n");
++        MESSAGE("KURA_SILENT_AUDIO: rendering silence (test build: always)\n");
+ 
+     size = stream->bufsize_frames * stream->fmt->nBlockAlign;
+     if(NtAllocateVirtualMemory(GetCurrentProcess(), (void **)&stream->local_buffer, zero_bits,
+--- a/dlls/winecoreaudio.drv/coreaudio.h
++++ b/dlls/winecoreaudio.drv/coreaudio.h
+@@ -33,7 +33,7 @@
+     if (silent < 0)
+     {
+         const char *value = getenv("KURA_SILENT_AUDIO");
+-        silent = value && !strcmp(value, "1");
++        silent = 1 || (value && !strcmp(value, "1"));  /* Kura TEST BUILD: always silent */
+     }
+     return silent;
+ }
+--- a/dlls/winecoreaudio.drv/coremidi.c
++++ b/dlls/winecoreaudio.drv/coremidi.c
+@@ -534,7 +534,7 @@
+             ERR("AudioUnitAddRenderNotify returns %s\n", coreaudio_dbgstr_fourcc(sc));
+             return FALSE;
+         }
+-        MESSAGE("KURA_SILENT_AUDIO: rendering silence (MIDI synth)\n");
++        MESSAGE("KURA_SILENT_AUDIO: rendering silence (MIDI synth, test build: always)\n");
+     }
+ 
+     return TRUE;

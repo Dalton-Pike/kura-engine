@@ -44,6 +44,10 @@ Each patch's header names one: `port` (someone else's fix), `fix` (ours, could g
 `workaround` (ours to keep), `original` (a Kura feature, such as 0005's silent audio for test
 runs), `names` (a name clean-up), `debug` (never applied by the series).
 
+`test-patches/` holds test-only patches: never named in a `series`, never in a release.
+`silent-audio-always.TEST-ONLY.patch` makes 0005's silent audio unconditional for Kura's test
+runs (a guard can check the file's SHA-256, but can't read a Wine process's environment).
+
 ## Building
 
 On a Mac (Apple silicon or Intel), with Xcode's command-line tools and Homebrew's
