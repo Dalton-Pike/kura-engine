@@ -1,6 +1,7 @@
-# Kura engine patches for bases/cx-26.3.0, applied in this order (see README.md).
-# Kura's upstream fixes 0001 (CW HACK 20760) and 0002 (CW HACK 18311) are already in this base.
+# Kura engine patches for bases/cx-26.3.0, applied in this order. Why each upstream-11.23 patch
+# is kept, ported or left out: README.md in this folder.
 0001-names-loader-bundle.patch
 0002-names-crash-dialog-links.patch
 0003-names-browser.patch
 0004-winecoreaudio-silent-output.patch
+0005-names-windows-user-is-the-mac-user.patch

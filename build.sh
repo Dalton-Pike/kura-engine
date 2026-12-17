@@ -3,7 +3,7 @@
 # bases/ and its patch series in patches/<base>/, and packs it with a manifest.
 #
 #   ./build.sh <base> [--id <engine id>] [--work <folder>] [--jobs <n>] [--keep-build]
-#                     [--runtime-from <folder>] [--smoke] [--sources]
+#                     [--runtime-from <folder>] [--moltenvk <dylib>] [--smoke] [--sources]
 #
 #   <base>            a file in bases/ (upstream-11.23, cx-26.3.0, ...)
 #   --id              the engine's id (default: the base file's id). Never reuse one: a fix is a
@@ -12,6 +12,9 @@
 #   --keep-build      reuse the object folder of an earlier run (a quick rebuild after a patch)
 #   --runtime-from    an unpacked copy of the runtime archive in deps/runtime (its
 #                     "Wine Devel.app/Contents/Resources/wine" folder), instead of downloading it
+#   --moltenvk        a libMoltenVK.dylib to ship instead of the runtime's (CodeWeavers' MoltenVK
+#                     from tools/build-moltenvk.sh, for the cx bases; its BUILD.txt and
+#                     MoltenVK_icd.json beside it)
 #   --smoke           after packing, start the engine once in a throwaway prefix: its version, a
 #                     new prefix, and one 64-bit and one 32-bit program
 #   --sources         also gather the release's complete sources in <work>/out/<id>-sources
@@ -40,7 +43,7 @@ die() { printf 'build.sh: %s\n' "$*" >&2; exit 1; }
 base="$1"; shift
 [ -f "$here/bases/$base" ] || die "no base named $base in bases/"
 id=""; work="$here/work"; jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"; keep=0
-runtime_from=""; smoke=0; sources=0; configure_only=0; series_file=""; stage_only=0
+runtime_from=""; moltenvk=""; smoke=0; sources=0; configure_only=0; series_file=""; stage_only=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --id) id="$2"; shift 2 ;;
@@ -48,6 +51,7 @@ while [ $# -gt 0 ]; do
     --jobs) jobs="$2"; shift 2 ;;
     --keep-build) keep=1; shift ;;
     --runtime-from) runtime_from="$2"; shift 2 ;;
+    --moltenvk) moltenvk="$2"; shift 2 ;;
     --series) series_file="$2"; shift 2 ;;   # another list of patches/<base>/ (experiments)
     --smoke) smoke=1; shift ;;
     --sources) sources=1; shift ;;
@@ -73,6 +77,14 @@ read_kv "$here/deps/gstreamer-devel" gst_
 : "${b_kind:?}" "${b_wine:?}" "${b_url:?}" "${b_sha256:?}" "${b_strip:?}"
 id="${id:-${KURA_ENGINE_ID:-$b_id}}"
 [[ "$id" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || die "bad engine id: $id"
+mvk_json=""
+if [ -n "$moltenvk" ]; then
+  for f in BUILD.txt MoltenVK_icd.json; do
+    [ -f "$moltenvk" ] && [ -f "$(dirname "$moltenvk")/$f" ] || die "--moltenvk wants a libMoltenVK.dylib with its $f beside it (tools/build-moltenvk.sh)"
+  done
+  [ "$(otool -D "$moltenvk" | tail -1)" = libMoltenVK.dylib ] || die "$moltenvk's install name isn't libMoltenVK.dylib"
+  lipo -archs "$moltenvk" | grep -qw x86_64 || die "$moltenvk has no x86_64 code"
+fi
 case "$id" in *crossover*|*codeweavers*|*cx*) die "an engine id never names CodeWeavers or their product: $id" ;; esac
 min_macos="${KURA_MIN_MACOS:-10.15}"
 
@@ -333,6 +345,15 @@ for f in "$rtlib"/*; do
 done
 mkdir -p "$wine_dir/share/wine"
 cp -R "$rt/share/wine/mono" "$rt/share/wine/gecko" "$wine_dir/share/wine/"
+# Another MoltenVK in place of the runtime's (GStreamer.framework's own copy, which only its
+# Vulkan plugin loads, stays). Its API version goes into the ICD manifests below.
+if [ -n "$moltenvk" ]; then
+  say "Bundling $moltenvk"
+  rm -f "$wine_dir/lib/libMoltenVK.dylib"; cp "$moltenvk" "$wine_dir/lib/libMoltenVK.dylib"
+  mvk_sha="$(sha256 "$moltenvk")"; mvk_from="$(head -1 "$(dirname "$moltenvk")/BUILD.txt" | sed 's/"/\\"/g')"
+  mvk_json="
+  \"moltenvk\": { \"from\": \"$mvk_from\", \"sha256\": \"$mvk_sha\" },"
+fi
 # The Vulkan loader finds MoltenVK through an ICD manifest. Without one Vulkan is off (no
 # instance: VK_ERROR_INCOMPATIBLE_DRIVER) and wined3d leaves every d3d10/11 game on OpenGL.
 # On macOS the loader doesn't look in share/vulkan/icd.d: it looks in the main executable's
@@ -351,6 +372,12 @@ sed 's|"library_path" *: *"[^"]*"|"library_path": "../../../../libMoltenVK.dylib
   "$rt/share/vulkan/icd.d/MoltenVK_icd.json" > "$icd_dir/MoltenVK_icd.json"
 sed -i '' 's/"is_portability_driver" *: *true/"is_portability_driver" : false/' \
   "$wine_dir/share/vulkan/icd.d/MoltenVK_icd.json" "$icd_dir/MoltenVK_icd.json"
+if [ -n "$moltenvk" ]; then
+  mvk_api="$(sed -n 's/.*"api_version" *: *"\([0-9.]*\)".*/\1/p' "$(dirname "$moltenvk")/MoltenVK_icd.json")"
+  [ -n "$mvk_api" ] || die "no api_version in $(dirname "$moltenvk")/MoltenVK_icd.json"
+  sed -i '' "s/\"api_version\" *: *\"[0-9.]*\"/\"api_version\" : \"$mvk_api\"/" \
+    "$wine_dir/share/vulkan/icd.d/MoltenVK_icd.json" "$icd_dir/MoltenVK_icd.json"
+fi
 for m in "$wine_dir/share/vulkan/icd.d/MoltenVK_icd.json" "$icd_dir/MoltenVK_icd.json"; do
   icd_lib="$(sed -n 's/.*"library_path" *: *"\([^"]*\)".*/\1/p' "$m")"
   [ -f "$(dirname "$m")/$icd_lib" ] || die "$m points at $icd_lib, which isn't in the engine"
@@ -407,7 +434,7 @@ cat > "$out/$id.manifest.json" <<JSON
   "min_macos": "$min_macos",
   "base": { "name": "$base", "kind": "$b_kind", "url": "$b_url", "sha256": "$b_sha256", "subdir": "${b_subdir:-}" },
   "patches": [$patches_json
-  ],
+  ],$mvk_json
   "runtime": { "from": "$rt_src", "sha256": "$rt_sha256", "licences": "deps/runtime-sources" },
   "gstreamer_headers": { "url": "$gst_url", "sha256": "$gst_sha256" },
   "wine_mono": { "version": "$want_mono", "url": "${b_mono_url:-$rt_url}", "sha256": "${b_mono_sha256:-$rt_sha256}" },

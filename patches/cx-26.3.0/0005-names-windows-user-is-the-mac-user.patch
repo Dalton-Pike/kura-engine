@@ -1,0 +1,69 @@
+Kura engine patch (cx-26.3.0) 0005: the Windows user is the Mac user, not "crossover"
+
+Class:    names
+Source:   Kura. Takes out "CrossOver Hack 12735" ("Use a consistent username"): advapi32's
+          GetUserNameA/W return WINEUSERNAME again (Wine sets it to the Mac user's name), and
+          shell32's %USERPROFILE% expansion asks GetUserNameW, as Wine did before the hack.
+License:  LGPL-2.1-or-later, as Wine (see the base's COPYING.LIB).
+Applies:  crossover-sources-26.3.0 (bases/cx-26.3.0), cleanly, with or without 0001-0004.
+
+Why:
+  CodeWeavers' Wine calls every Windows user "crossover", so games keep their saves and
+  settings under C:\users\crossover and show that name (AidealRays' Player.log paths did on
+  the cx arms). That's CodeWeavers' product name in every bottle, and it differs from the
+  bottles Kura has made so far with Gcenx's Wine (C:\users\<Mac user>), whose saves would
+  seem to vanish after an engine switch. With this patch a bottle's user is the Mac user, as
+  in WineHQ's Wine. CrossOver's own bottles are never opened by Kura's engine.
+---
+--- a/dlls/advapi32/advapi.c
++++ b/dlls/advapi32/advapi.c
+@@ -47,16 +47,6 @@
+ {
+     DWORD len = GetEnvironmentVariableA( "WINEUSERNAME", name, *size );
+     BOOL ret;
+-
+-    /* CrossOver Hack 12735: Use a consistent username */
+-    if (!getenv( "CX_REPORT_REAL_USERNAME" ))
+-    {
+-        len = sizeof("crossover");
+-        if ((ret = (len <= *size))) strcpy( name, "crossover" );
+-        else SetLastError( ERROR_INSUFFICIENT_BUFFER );
+-        *size = len;
+-        return ret;
+-    }
+ 
+     if (!len) return FALSE;
+     if ((ret = (len < *size))) len++;
+@@ -72,16 +62,6 @@
+ {
+     DWORD len = GetEnvironmentVariableW( L"WINEUSERNAME", name, *size );
+     BOOL ret;
+-
+-    /* CrossOver Hack 12735: Use a consistent username */
+-    if (!getenv( "CX_REPORT_REAL_USERNAME" ))
+-    {
+-        len = ARRAY_SIZE( L"crossover" );
+-        if ((ret = (len <= *size))) wcscpy( name, L"crossover" );
+-        else SetLastError( ERROR_INSUFFICIENT_BUFFER );
+-        *size = len;
+-        return ret;
+-    }
+ 
+     if (!len) return FALSE;
+     if ((ret = (len < *size))) len++;
+--- a/dlls/shell32/shellpath.c
++++ b/dlls/shell32/shellpath.c
+@@ -2632,10 +2632,11 @@
+         }
+         else if (!wcsnicmp(szTemp, L"%USERPROFILE%", lstrlenW(L"%USERPROFILE%")))
+         {
+-            /* CrossOver Hack 12735 */
+-            static const WCHAR userName[] = {'c','r','o','s','s','o','v','e','r',0};
++            WCHAR userName[MAX_PATH];
++            DWORD userLen = MAX_PATH;
+ 
+             lstrcpyW(szDest, szProfilesPrefix);
++            GetUserNameW(userName, &userLen);
+             PathAppendW(szDest, userName);
+             PathAppendW(szDest, szTemp + lstrlenW(L"%USERPROFILE%"));
+         }

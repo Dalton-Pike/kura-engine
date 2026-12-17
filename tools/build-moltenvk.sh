@@ -8,8 +8,8 @@
 #   tools/build-moltenvk.sh [--base cx-26.3.0] [--work <folder>] [--jobs <n>]
 #
 # Output: <work>/stage/moltenvk-<base>/libMoltenVK.dylib (install name libMoltenVK.dylib, like
-# the runtime's), its .sha256, and BUILD.txt. To use it, put it over an engine's
-# Contents/Resources/wine/lib/libMoltenVK.dylib.
+# the runtime's), its .sha256, BUILD.txt and MoltenVK's own MoltenVK_icd.json. To use it:
+# build.sh <base> --moltenvk <work>/stage/moltenvk-<base>/libMoltenVK.dylib.
 #
 # Left out, as Wine doesn't use them: glslang (VK_NV_glsl_shader: GLSL shader modules; see
 # tools/moltenvk/GLSLToSPIRVConverter-none.cpp) and SPIRV-Tools (only for logging disassembled
@@ -124,6 +124,8 @@ nm -gU "$out/libMoltenVK.dylib" | grep -q " _vkGetInstanceProcAddr$" || die "vkG
 nm -gU "$out/libMoltenVK.dylib" | grep -q " _vk_icdGetInstanceProcAddr$" || die "vk_icdGetInstanceProcAddr isn't exported"
 codesign -f -s - "$out/libMoltenVK.dylib" 2>/dev/null
 sha256 "$out/libMoltenVK.dylib" > "$out/libMoltenVK.dylib.sha256"
+# Its own ICD manifest, for the API version it reports (build.sh --moltenvk reads it).
+cp "$src/MoltenVK/icd/MoltenVK_icd.json" "$out/MoltenVK_icd.json"
 {
   echo "MoltenVK $version from $(basename "$url") (sources/moltenvk; SHA-256 $want)"
   echo "Vulkan-Headers $VKH_REV, cereal $CEREAL_REV, SPIRV-Cross as in the archive"

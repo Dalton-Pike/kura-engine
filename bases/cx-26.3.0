@@ -3,7 +3,7 @@
 # the newest file, so every release of an engine built from it carries a copy of this file.
 # Kura's engine is not affiliated with or endorsed by CodeWeavers.
 kind=cx
-id=wine-11.0-kura1
+id=wine-11.0-kura3
 wine=11.0
 url=https://media.codeweavers.com/pub/crossover/source/crossover-sources-26.3.0.tar.gz
 sha256=ac99c8ca4b3848f3e81784135f023df266b61c2345726ea55a50b3e030dd6872
