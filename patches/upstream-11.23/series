@@ -5,3 +5,4 @@
 0004-wined3d-gl-shader-model-4-without-integer-mix.patch
 0005-winecoreaudio-silent-output.patch
 0006-winemac-surface-flush-without-waiting-for-window-data.patch
+0007-wined3d-vulkan-descriptor-pools-sized-for-their-sets.patch

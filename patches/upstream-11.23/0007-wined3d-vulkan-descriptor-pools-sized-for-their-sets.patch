@@ -1,0 +1,65 @@
+Kura Wine patch 0007: wined3d: Vulkan descriptor pools sized for their 512 sets
+
+Class:    workaround
+Source:   Kura (lane kwine, 2026-12-16).
+License:  LGPL-2.1-or-later, as Wine (see the base's COPYING.LIB).
+Applies:  wine-11.23, cleanly, with or without 0001-0006. Kura ships the 64-bit and 32-bit
+          files (lib/wine/x86_64-windows/ and i386-windows/wined3d.dll); only programs on
+          wined3d's Vulkan renderer (0002: 64-bit Direct3D 10 and 11) use it.
+
+Why Kura carries it:
+  wined3d's Vulkan renderer makes descriptor pools of 512 sets but only 1024 descriptors of
+  each type, two per set. Games bind more than that (several constant buffers, textures and
+  samplers a draw), so a pool runs out of descriptors long before it runs out of sets.
+  Vulkan says the allocation then fails with VK_ERROR_OUT_OF_POOL_MEMORY, and wined3d moves
+  on to a new pool. MoltenVK 1.4.0 (the runtime's) doesn't fail: it allocates the descriptor
+  on its own and logs "[mvk-warn] VK_ERROR_OUT_OF_POOL_MEMORY: VkDescriptorPool exhausted pool
+  of 1024 VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER descriptors. Allocating descriptor dynamically."
+  for every descriptor until the pool's 512 sets are used, so the log grows by gigabytes.
+  This only changes the pool sizes: room for 16 constant buffers, 32 shader resource views,
+  16 samplers, 16 texel buffers and 8 of each unordered access view kind a set, on average.
+  Nothing else in wined3d changes. A set with more than that still works as before (the next
+  pool on a Vulkan driver, a dynamic descriptor on MoltenVK).
+  Cost: MoltenVK preallocates a pool's descriptors, so each pool holds about 49,000 instead
+  of 6,144 (a few MB, estimated; pools are reused, not freed).
+
+Evidence (lane kwine, 2026-12-16; one start each through Kura's Play, 45 s past the window,
+MoltenVK 1.4.0 with its warnings on; wine-11.23-kura5 = 0001-0006, kura6 = 0001-0007, which
+differ only in the two wined3d.dll files):
+  AidealRays Extra (Unity, 64-bit, D3D11 FL 11_1):
+    before: 16,844,627 pool warnings, bottle log 2,705,952,253 bytes
+    after:  0 pool warnings, bottle log 7,191,925 bytes
+  Go Hell Go (Unreal Engine 4, 64-bit, D3D11):
+    before: 4,132,871 pool warnings, bottle log 671,604,915 bytes
+    after:  0 pool warnings, bottle log 37,144 bytes
+  Both reached their windows (AidealRays' Player.log: "Direct3D 11.0 [level 11.1]") before and
+  after; the other MoltenVK messages (primitive restart; AidealRays' 20,000-odd "Render pipeline
+  compile failed" for an int4 vertex input read as UInt4) are the same before and after.
+---
+--- a/dlls/wined3d/context_vk.c
++++ b/dlls/wined3d/context_vk.c
+@@ -3237,14 +3237,18 @@
+     struct VkDescriptorPoolCreateInfo pool_desc;
+     VkResult vr;
+ 
++    /* Kura: room for 512 sets of up to 16 constant buffers, 32 shader resource views and 16
++     * samplers each (and 16 texel buffers, 8 of each unordered access view kind). With 1024
++     * of each type, a pool ran out of descriptors long before its 512 sets; MoltenVK then
++     * allocates each further descriptor on its own, with a warning per descriptor. */
+     static const VkDescriptorPoolSize pool_sizes[] =
+     {
+-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1024},
+-        {VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, 1024},
+-        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1024},
+-        {VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, 1024},
+-        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1024},
+-        {VK_DESCRIPTOR_TYPE_SAMPLER, 1024},
++        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 512 * 16},
++        {VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, 512 * 16},
++        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 512 * 32},
++        {VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, 512 * 8},
++        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 512 * 8},
++        {VK_DESCRIPTOR_TYPE_SAMPLER, 512 * 16},
+     };
+ 
+     pool_desc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
