@@ -1,6 +1,9 @@
 #!/bin/bash
-# build.sh: builds Kura's engine (an Intel, 32- and 64-bit Wine for macOS) from one base in
-# bases/ and its patch series in patches/<base>/, and packs it with a manifest.
+# build.sh: prepare the signed Apple silicon runtime or build Intel Wine from source.
+#   ./build.sh mach9-0.4.0 [--work <folder>] [--smoke] [--graphics]
+#   ./build.sh mach9-0.4.0 --verify-root <installed-engine-folder>
+#
+# Intel builds
 #
 #   ./build.sh <base> [--id <engine id>] [--work <folder>] [--jobs <n>] [--keep-build]
 #                     [--runtime-from <folder>] [--moltenvk <dylib>] [--smoke] [--sources]
@@ -41,7 +44,13 @@ die() { printf 'build.sh: %s\n' "$*" >&2; exit 1; }
 # Arguments.
 [ $# -ge 1 ] || die "usage: build.sh <base> [--id <id>] [--work <folder>] [--jobs <n>] [--keep-build] [--runtime-from <folder>] [--series <file>] [--smoke] [--sources]"
 base="$1"; shift
+[[ "$base" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || die "bad base: $base"
 [ -f "$here/bases/$base" ] || die "no base named $base in bases/"
+# The Apple silicon loader carries its own signature and entitlements. Never
+# pass it through the Intel build's library replacement or ad hoc signing.
+if [ "$base" = mach9-0.4.0 ]; then
+  exec python3 "$here/tools/mach9.py" "$@"
+fi
 id=""; work="$here/work"; jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"; keep=0
 runtime_from=""; moltenvk=""; smoke=0; sources=0; configure_only=0; series_file=""; stage_only=0
 while [ $# -gt 0 ]; do
@@ -77,6 +86,7 @@ read_kv "$here/deps/gstreamer-devel" gst_
 : "${b_kind:?}" "${b_wine:?}" "${b_url:?}" "${b_sha256:?}" "${b_strip:?}"
 id="${id:-${KURA_ENGINE_ID:-$b_id}}"
 [[ "$id" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || die "bad engine id: $id"
+[[ "$id" != mach9-* ]] || die "reserved Apple silicon engine id: $id"
 mvk_json=""
 if [ -n "$moltenvk" ]; then
   for f in BUILD.txt MoltenVK_icd.json; do

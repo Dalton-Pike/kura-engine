@@ -1,0 +1,19 @@
+# Runtime archive and installed tree from Kura Preview 505e3fe.
+# Keep the download digest separate from the digest after preparation.
+kind=mach9
+id=mach9-0.4.0-arm64
+arch=arm64
+min_macos=26.4
+wine=11.21
+version=0.4.0
+url=https://github.com/athei/mach9/releases/download/v0.4.0/wine-v0.4.0-macos-arm64.tar.xz
+size=131698496
+sha256=3b81aac9b93d5652872673b400769ec525f3bc2f1f7e2ec82c9f851d0a0db05d
+source=https://github.com/athei/mach9/tree/cc71942acedec93aa48c98fcdba73ddf0f383399
+release=https://github.com/athei/mach9/releases/tag/v0.4.0
+loader=app.mach9.loader
+team=WLKUUJD25W
+proxy=1f19719bc6151687a203b681c65788a842e26e8b451fbf78dc72d8c52dd07bda
+donor=6c5730f45f4de50bd1ff7fb788b0891e42e0db0d5e0635aaf826d7c28a0a6735
+prepared=c18526ed90c2a310f619c13ca651bc6bf875a1cff13ae229d8238a995f92c80f
+inventory=be3187ce2fe79e43526bc1356dcfe776aff2b73cdd6da83aece09f880103c280

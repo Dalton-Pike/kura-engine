@@ -1,0 +1,60 @@
+name: Apple silicon
+
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: [mach9-0.4.0-arm64]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test the preparation and launch guards
+        run: python3 -m unittest discover -s tests -v
+      - name: Prepare and verify the signed runtime
+        run: |
+          set -euo pipefail
+          ./build.sh mach9-0.4.0 --work "$RUNNER_TEMP/engine"
+          ./build.sh mach9-0.4.0 --verify-root "$RUNNER_TEMP/engine/stage/mach9-0.4.0-arm64"
+      - name: Keep the manifest and inventory
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-records
+          path: ${{ runner.temp }}/engine/out/*.json
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/tags/mach9-0.4.0-arm64'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-records
+          path: out
+      - name: Publish the preparation scripts and verification records
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id="$GITHUB_REF_NAME"
+          git archive --prefix="kura-engine-$id/" --output="out/kura-engine-$id.tar.gz" HEAD \
+            -- . ':(exclude)test-patches'
+          cd out
+          sha256sum "kura-engine-$id.tar.gz" "$id.manifest.json" "$id.engine-files.json" > SHA256SUMS
+          gh release create "$id" --verify-tag --title "Kura Engine · Apple silicon preview · Mach9 0.4.0" \
+            --notes-file ../releases/mach9-0.4.0-arm64.md \
+            "kura-engine-$id.tar.gz" "$id.manifest.json" "$id.engine-files.json" SHA256SUMS

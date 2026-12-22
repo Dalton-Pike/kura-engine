@@ -10,7 +10,11 @@ on:
   workflow_dispatch:
     inputs:
       base:
-        description: "A base: a file in bases/ (upstream-11.23, cx-26.3.0, ...)"
+        description: "Intel Wine source"
+        type: choice
+        options:
+          - upstream-11.23
+          - cx-26.3.0
         required: true
         default: upstream-11.23
       id:
@@ -37,11 +41,10 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 300
     env:
-      WORK: ${{ runner.temp }}/kw
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Which base and id
         id: which
@@ -52,7 +55,7 @@ jobs:
           set -euo pipefail
           if [ "${GITHUB_REF_TYPE}" = tag ]; then
             id="${GITHUB_REF_NAME}"
-            base="$(grep -lx "id=${id}" bases/* | head -1 | xargs -n1 basename || true)"
+            base="$(grep -Flx "id=${id}" bases/* | head -1 | xargs -n1 basename || true)"
             [ -n "$base" ] || { echo "no file in bases/ has id=${id}" >&2; exit 1; }
             release=true
           else
@@ -62,9 +65,14 @@ jobs:
             release="${{ inputs.release }}"
           fi
           [[ "$id" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || { echo "bad id ${id}" >&2; exit 1; }
-          echo "base=${base}" >> "$GITHUB_OUTPUT"
-          echo "id=${id}" >> "$GITHUB_OUTPUT"
-          echo "release=${release}" >> "$GITHUB_OUTPUT"
+          [[ "$base" == upstream-* || "$base" == cx-* ]] || exit 1
+          [[ "$id" != mach9-* ]] || { echo "Reserved Apple silicon id" >&2; exit 1; }
+          echo "WORK=$RUNNER_TEMP/kw" >> "$GITHUB_ENV"
+          {
+            echo "base=${base}"
+            echo "id=${id}"
+            echo "release=${release}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build tools
         run: |
@@ -72,7 +80,7 @@ jobs:
           echo "BISON=$(brew --prefix bison)/bin/bison" >> "$GITHUB_ENV"
 
       - name: Downloads cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.WORK }}/dl
           key: dl-${{ hashFiles('bases/*', 'deps/*') }}
@@ -82,7 +90,7 @@ jobs:
         run: ./build.sh "${{ steps.which.outputs.base }}" --id "${{ steps.which.outputs.id }}" --work "$WORK" --smoke --sources
 
       - name: Keep the build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.which.outputs.id }}
           path: |
